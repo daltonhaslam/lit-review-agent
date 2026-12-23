@@ -101,8 +101,7 @@ Assumes 2–3 suggested queries, returning ~100 new candidate articles, with ~5 
 | Stage | Model | Calls | Input tokens | Output tokens |
 |---|---|---|---|---|
 | PubMed retrieval (per query) | — | 2–4 | — | — |
-| Screening new articles (fast mode) | Haiku 4.5 | 2–3 | ~14,000 | ~2,800 |
-| Borderline re-screen | Sonnet 4.6 | 1 | ~4,000 | ~800 |
+| Screening new articles (one pass) | Haiku 4.5 | 2–3 | ~14,000 | ~2,800 |
 | Data extraction (new includes only) | Sonnet 4.6 | 1 | ~4,000 | ~2,000 |
 | Quality appraisal (new includes only) | Sonnet 4.6 | 1 | ~5,000 | ~1,500 |
 | Gap analysis (updated set) | Sonnet 4.6 | 1 | ~7,000 | ~1,500 |
