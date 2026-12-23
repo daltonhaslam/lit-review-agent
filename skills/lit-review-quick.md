@@ -141,13 +141,13 @@ python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare \
 {"decisions": [{"article_index": N, "decision": "include|exclude|borderline", "reason": "...", "reason_category": "..."|null}]}
 ```
 
-**Step 3** — Save:
+**Step 3** — Save. Write the JSON to `reviews/{SLUG}/_decisions_pass1.json` with the **Write tool** (if the file is left over from an earlier session, Read it first so Write can replace it), then pass the path. Never paste the JSON into a shell command: reasons are free text, and an apostrophe would break the quoting or run part of it as shell code.
 ```bash
 python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save \
-  --offset {CURRENT_OFFSET} --decisions-json '{DECISIONS_JSON}'
+  --offset {CURRENT_OFFSET} --decisions-file reviews/{SLUG}/_decisions_pass1.json
 ```
 
-If `"complete": true`, stop.
+If `"complete": true`, stop. If a `--prepare` exits with "Finalize with: ...", run that exact command and stop.
 
 **END REPEAT**
 

@@ -187,6 +187,8 @@ The number of passes is `screening_passes` in `state.json`: `/lit-review` sets 2
 - `--pass 2` refuses to run until pass 1 is complete, then re-screens every article pass 1 screened by LLM (date-prefiltered articles are left out), in a fixed hash order so batch neighbours differ. Its output contains no pass 1 decisions, rationales or counts.
 - When pass 2 is complete, `abstract_screener.py` reconciles in code: same decision → keep it; any disagreement → `borderline` with `screening_disagreement=true`. Each pass's decision, rationale and reason category stay in the `screening_pass1*` / `screening_pass2*` fields.
 - Only then are status and PRISMA counts finalized, and `screening_agreement` (double-screened, disagreements, percent agreement, Cohen's kappa, 3×3 table) saved. Generated reports read that field, so they describe what happened rather than what was planned.
+- `screening_passes_planned` records what the protocol promised when it locked. If a different number ran, the generated text states a protocol deviation.
+- Once pass 1 is complete, a pass 1 save is refused without `--overwrite-pass1`. An overwrite drops the pass 2 decisions of the affected articles and reopens screening.
 
 The second pass roughly doubles Stage 8 tokens.
 
@@ -222,6 +224,7 @@ _Abbreviated example; see `src/models/review.py` for the full schema._
   "review_type": "systematic",
   "screening_mode": "thorough",
   "screening_passes": 2,
+  "screening_passes_planned": 2,
   "screening_agreement": {"double_screened": 480, "disagreements": 31, "percent_agreement": 93.5, "kappa": 0.78, "table": {}},
   "status": "abstract_screening",
   "pico": {

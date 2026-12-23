@@ -25,6 +25,8 @@ building/
 # Reviews are local work product. Ignore ALL of them; whitelist only the demo.
 reviews/*
 !reviews/demo-*/
+# Screening decisions handed to abstract_screener --decisions-file (scratch, even in a demo)
+reviews/*/_decisions_*.json
 
 # Compass local working marker — never publish
 .project-status

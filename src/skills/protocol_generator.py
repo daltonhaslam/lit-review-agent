@@ -145,6 +145,7 @@ def save(data: dict, review_dir: Path) -> None:
     protocol_path.write_text(protocol_text, encoding="utf-8")
 
     review.protocol_locked_at = datetime.now(timezone.utc)
+    review.screening_passes_planned = review.screening_passes
     review.status = ReviewStatus.protocol_generated
     state_manager.save(review, review_dir)
 

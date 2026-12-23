@@ -99,6 +99,9 @@ class Review(BaseModel):
     # Abstract-screening passes required before Stage 8 finalizes. Default 1, so state files that
     # predate the second pass load as the single-pass reviews they were.
     screening_passes: int = Field(default=1, ge=1, le=2)
+    # Passes promised by the protocol, recorded when it locks. None = no protocol, or one locked
+    # before this field existed (see abstract_screener.planned_screening_passes).
+    screening_passes_planned: Optional[int] = None
     # Set only when a second pass actually completed; reports derive "dual-pass" from this.
     screening_agreement: Optional[ScreeningAgreement] = None
     status: ReviewStatus = ReviewStatus.new

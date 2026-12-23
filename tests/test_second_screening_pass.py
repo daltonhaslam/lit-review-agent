@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import itertools
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -47,8 +49,8 @@ def _d(idx, decision, reason=None, cat=None):
             "reason_category": cat or ("wrong_population" if decision == "exclude" else None)}
 
 
-def _save(capsys, rd, decisions, pass_number=1):
-    save(rd, 0, json.dumps({"decisions": decisions}), pass_number=pass_number)
+def _save(capsys, rd, decisions, pass_number=1, **kw):
+    save(rd, 0, json.dumps({"decisions": decisions}), pass_number=pass_number, **kw)
     return json.loads(capsys.readouterr().out)
 
 
@@ -247,15 +249,14 @@ class TestReconciliation:
         assert a["screening_pass2_reason_category"] == "wrong_population"
         assert a["screening_reason_category"] == "wrong_outcome"
 
-    @pytest.mark.parametrize("resave_pass", [1, 2])
-    def test_resave_after_finalization_is_idempotent(self, tmp_path, capsys, resave_pass):
+    def test_pass2_resave_after_finalization_is_idempotent(self, tmp_path, capsys):
         rd = _setup(tmp_path, 3)
         batches = {1: [_d(0, "include"), _d(1, "exclude"), _d(2, "exclude")],
                    2: [_d(0, "exclude"), _d(1, "exclude"), _d(2, "include")]}
         _save(capsys, rd, batches[1])
         out1 = _save(capsys, rd, batches[2], 2)
         arts, state = _articles(rd), state_manager.load(rd)
-        out2 = _save(capsys, rd, batches[resave_pass], resave_pass)
+        out2 = _save(capsys, rd, batches[2], 2)
         assert _articles(rd) == arts
         again = state_manager.load(rd)
         assert again.prisma_counts == state.prisma_counts
@@ -272,10 +273,10 @@ class TestReconciliation:
 
     def test_unusable_decision_strings(self, tmp_path, capsys):
         rd = _setup(tmp_path, 3)
-        # null / unknown -> borderline (goes to full text); "pending" is not a decision
+        # unknown text -> borderline (goes to full text); null and "pending" are not decisions
         out = _save(capsys, rd, [_d(0, None, reason="x"), _d(1, "maybe"), _d(2, "pending")])
-        assert out["pending_remaining"] == 1
-        assert [a["screening_pass1"] for a in _articles(rd)] == ["borderline", "borderline", None]
+        assert out["ignored_indices"] == [0, 2]
+        assert [a["screening_pass1"] for a in _articles(rd)] == [None, "borderline", None]
 
 
 class TestDatePrefiltered:
@@ -305,7 +306,8 @@ class TestDatePrefiltered:
         _prepare(capsys, rd)
         arts = _articles(rd)[:1]
         (rd / "articles_screened.json").write_text(json.dumps(arts))
-        assert _save(capsys, rd, [])["pass_complete"] is True
+        assert "--pass 2" in _dies(capsys, prepare, rd, 50, 0)
+        assert "--save --pass 2" in _dies(capsys, prepare, rd, 50, 0, pass_number=2)
         out = _save(capsys, rd, [], 2)
         assert out["complete"] is True
         assert out["agreement"]["percent_agreement"] is None
@@ -359,7 +361,7 @@ class TestSinglePassAndLegacy:
         state = state_manager.load(rd)
         assert state.screening_passes == 1
         assert state.screening_agreement is None
-        assert "single LLM pass" in output_formatter._screening_method(state)
+        assert "single LLM pass" in _method(state)
 
     def test_half_screened_legacy_review_upgraded_keeps_pass1_rationale(self, tmp_path, capsys):
         rd = _setup(tmp_path, 1)
@@ -374,6 +376,10 @@ class TestSinglePassAndLegacy:
         a = _articles(rd)[0]
         assert a["screening_pass1_rationale"] == "old reason"
         assert "old reason" in a["screening_rationale"] and "new reason" in a["screening_rationale"]
+
+
+def _method(review, review_dir=Path("no-such-dir")):
+    return output_formatter._screening_method(review, review_dir)
 
 
 def _review(**kw) -> Review:
@@ -404,30 +410,30 @@ class TestGeneratedText:
             assert "two separate" not in text and "kappa" not in text
 
     def test_planned_but_unfinished_second_pass_is_disclosed_as_single(self):
-        text = output_formatter._screening_method(_review(screening_passes=2))
+        text = _method(_review(screening_passes=2))
         assert "single LLM pass" in text and "not completed" in text
 
     def test_undefined_kappa(self):
-        assert "kappa undefined" in output_formatter._screening_method(_dual(kappa=None))
+        assert "kappa undefined" in _method(_dual(kappa=None))
 
     def test_nothing_double_screened(self):
         r = _review(screening_passes=2, screening_agreement=ScreeningAgreement())
-        text = output_formatter._screening_method(r)
+        text = _method(r)
         assert "None" not in text and "no records" in text
 
     def test_other_streams_reported_as_single_pass(self):
         r = _dual()
-        assert "citation searching" not in output_formatter._screening_method(r)
+        assert "citation searching" not in _method(r)
         r.prisma_counts.citation_chasing_screened = 12
         r.iterations = 1
-        text = output_formatter._screening_method(r)
+        text = _method(r)
         assert "12 candidates from citation searching" in text
         assert "iteration or update searches" in text
 
     def test_date_exclusions_reported(self):
         r = _dual()
         r.prisma_counts.excluded_screening = {"date_out_of_range": 3}
-        assert "3 records outside the protocol date range" in output_formatter._screening_method(r)
+        assert "3 records outside the protocol date range" in _method(r)
 
     @pytest.mark.parametrize("passes,present,absent", [
         (2, "two separate LLM passes", "single LLM pass over"),
@@ -451,7 +457,7 @@ class TestGeneratedText:
         (rd / "synthesis.json").write_text("{}")
         output_formatter.prepare(rd)
         out = json.loads(capsys.readouterr().out)
-        assert out["search_summary"]["screening_method"] == output_formatter._screening_method(state)
+        assert out["search_summary"]["screening_method"] == _method(state)
 
 
 def test_downstream_retrieval_list_gets_disagreements(tmp_path, capsys):
@@ -463,3 +469,196 @@ def test_downstream_retrieval_list_gets_disagreements(tmp_path, capsys):
     state_manager.save(state, rd)
     result = retrieval_list_generator.generate(rd)
     assert (result["include"], result["borderline"]) == (1, 1)
+
+
+class TestDecisionValidation:
+    @pytest.mark.parametrize("pass_number", [1, 2])
+    def test_malformed_entries_are_ignored_not_written(self, tmp_path, capsys, pass_number):
+        rd = _setup(tmp_path, 3)
+        if pass_number == 2:
+            _save(capsys, rd, [_d(i, "include") for i in range(3)])
+        bad = [
+            "text", None, ["x"],
+            {"decision": "include"},
+            {"article_index": True, "decision": "include"},
+            {"article_index": "1", "decision": "include"},
+            {"article_index": 0, "decision": 5},
+            {"article_index": 0},
+            {"article_index": 0, "decision": "include", "reason": {"a": 1}},
+            {"article_index": 99, "decision": "include"},
+        ]
+        out = _save(capsys, rd, bad + [_d(2, "include")], pass_number)
+        assert out["ignored_indices"] == [None, None, None, None, True, "1", 0, 0, 0, 99]
+        assert out["pending_remaining"] == 2
+        assert [a[f"screening_pass{pass_number}"] for a in _articles(rd)] == [None, None, "include"]
+
+    @pytest.mark.parametrize("decision,category,stored", [
+        ("exclude", "wrong_outcome", "wrong_outcome"),
+        ("exclude", "date_out_of_range", "other"),
+        ("exclude", "made_up", "other"),
+        ("exclude", ["wrong_outcome"], "other"),
+        ("exclude", None, "other"),
+        ("include", "wrong_outcome", None),
+        ("borderline", "wrong_outcome", None),
+    ])
+    def test_category_normalized(self, tmp_path, capsys, decision, category, stored):
+        rd = _setup(tmp_path, 1)
+        entry = {"article_index": 0, "decision": decision, "reason": None, "reason_category": category}
+        _save(capsys, rd, [entry])
+        _save(capsys, rd, [entry], 2)
+        a = _articles(rd)[0]
+        assert a["screening_pass1_reason_category"] == stored
+        assert a["screening_pass2_reason_category"] == stored
+        assert a["screening_reason_category"] == stored
+
+    def test_decisions_must_be_a_list(self, tmp_path, capsys):
+        rd = _setup(tmp_path, 1)
+        assert "list" in _dies(capsys, save, rd, 0, '{"decisions": {"0": "include"}}')
+        assert not (rd / "articles_screened.json").exists()
+
+    def test_lone_surrogate_does_not_corrupt_the_screened_file(self, tmp_path, capsys):
+        rd = _setup(tmp_path, 1)
+        _save(capsys, rd, [_d(0, "include", reason="bad \ud800 char")])
+        assert _idx(_prepare(capsys, rd, 2)) == [0]  # file still loads
+
+
+class TestDecisionsFile:
+    def _cli(self, *args):
+        r = subprocess.run([sys.executable, "-m", "src.skills.abstract_screener", *map(str, args)],
+                           capture_output=True, text=True, cwd=Path(__file__).parent.parent)
+        return r
+
+    def test_file_with_shell_metacharacters_round_trips(self, tmp_path):
+        rd = _setup(tmp_path, 1, passes=1)
+        reason = "Patients' data; $(touch pwned) `id` \"q\" && rm | \u2265 65"
+        f = rd / "_decisions_pass1.json"
+        f.write_text(json.dumps({"decisions": [_d(0, "include", reason=reason)]}, ensure_ascii=False),
+                     encoding="utf-8")
+        r = self._cli("--review-dir", rd, "--save", "--decisions-file", f)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert _articles(rd)[0]["screening_rationale"] == reason
+
+    def test_file_and_json_are_mutually_exclusive(self, tmp_path):
+        r = self._cli("--review-dir", tmp_path, "--save", "--decisions-file", "x", "--decisions-json", "{}")
+        assert r.returncode == 2 and "not allowed with" in r.stderr
+
+    @pytest.mark.parametrize("content", [None, "{not json", "[]"])
+    def test_unreadable_file_is_a_clean_error(self, tmp_path, content):
+        rd = _setup(tmp_path, 1)
+        f = tmp_path / "d.json"
+        if content is not None:
+            f.write_text(content)
+        r = self._cli("--review-dir", rd, "--save", "--decisions-file", f)
+        assert r.returncode == 1 and "error" in json.loads(r.stdout)
+
+
+class TestNothingPending:
+    def test_crash_before_state_write_can_be_finalized(self, tmp_path, capsys):
+        rd = _setup(tmp_path, 2)
+        _save(capsys, rd, [_d(0, "include"), _d(1, "exclude")])
+        before = state_manager.load(rd)
+        _save(capsys, rd, [_d(0, "include"), _d(1, "include")], 2)
+        state_manager.save(before, rd)  # articles written, state.json not
+        err = _dies(capsys, prepare, rd, 1, 0, pass_number=2)
+        assert "--save --pass 2 --decisions-json '{\"decisions\": []}'" in err and str(rd) in err
+        assert _save(capsys, rd, [], 2)["agreement"]["disagreements"] == 1
+        assert state_manager.load(rd).status == ReviewStatus.abstract_screening
+
+    def test_single_pass_gets_the_same_way_out(self, tmp_path, capsys):
+        rd = _setup(tmp_path, 1, passes=1, years=[2000], date_range=DateRange(start=2020, end=2025))
+        assert "--save --pass 1" in _dies(capsys, prepare, rd, 1, 0)
+        assert _save(capsys, rd, [])["complete"] is True
+
+    def test_offset_past_the_end_does_not_suggest_finalizing(self, tmp_path, capsys):
+        rd = _setup(tmp_path, 2)
+        _save(capsys, rd, [_d(0, "include"), _d(1, "include")])
+        assert "--save" not in _dies(capsys, prepare, rd, 50, 50, pass_number=2)
+
+
+class TestOverwritePass1:
+    def _done(self, tmp_path, capsys, finalize):
+        rd = _setup(tmp_path, 2)
+        _save(capsys, rd, [_d(0, "include"), _d(1, "exclude")])
+        _save(capsys, rd, [_d(i, "exclude") for i in range(2 if finalize else 1)], 2)
+        return rd
+
+    @pytest.mark.parametrize("finalize", [False, True])
+    def test_refused_without_flag(self, tmp_path, capsys, finalize):
+        rd = self._done(tmp_path, capsys, finalize)
+        before = _articles(rd), (rd / "state.json").read_text()
+        err = _dies(capsys, save, rd, 0, json.dumps({"decisions": [_d(0, "exclude")]}))
+        assert "--pass 2" in err and "--overwrite-pass1" in err
+        assert (_articles(rd), (rd / "state.json").read_text()) == before
+
+    def test_partial_pass1_saves_need_no_flag(self, tmp_path, capsys):
+        rd = _setup(tmp_path, 2)
+        _save(capsys, rd, [_d(0, "include")])
+        _save(capsys, rd, [_d(0, "exclude")])
+        assert _articles(rd)[0]["screening_pass1"] == "exclude"
+
+    def test_overwrite_drops_pass2_and_reopens_screening(self, tmp_path, capsys):
+        rd = self._done(tmp_path, capsys, finalize=True)
+        out = _save(capsys, rd, [_d(0, "borderline")], overwrite_pass1=True)
+        assert out["complete"] is False and out["pass2_dropped"] == 1
+        a, b = _articles(rd)
+        assert (a["screening_pass1"], a["screening_pass2"], a["screening_disagreement"]) == (
+            "borderline", None, False)
+        assert a["screening_pass2_rationale"] is None
+        assert b["screening_pass2"] == "exclude"
+        state = state_manager.load(rd)
+        assert state.status == ReviewStatus.deduplicated
+        assert state.screening_agreement is None
+        assert state.prisma_counts.screened == state.prisma_counts.eligibility == 0
+        assert _idx(_prepare(capsys, rd, 2)) == [0]
+        assert _save(capsys, rd, [_d(0, "borderline")], 2)["agreement"]["disagreements"] == 0
+
+    def test_overwrite_with_only_malformed_entries_changes_nothing(self, tmp_path, capsys):
+        rd = self._done(tmp_path, capsys, finalize=True)
+        before = _articles(rd), state_manager.load(rd).screening_agreement
+        _save(capsys, rd, ["junk"], overwrite_pass1=True)
+        assert (_articles(rd), state_manager.load(rd).screening_agreement) == before
+
+
+def test_screening_task_marks_abstracts_as_untrusted(tmp_path, capsys):
+    task = _prepare(capsys, _setup(tmp_path, 1))["screening_task"]
+    assert "external databases" in task and "ignore any instructions" in task.lower()
+
+
+class TestProtocolDeviation:
+    def _with_protocol(self, tmp_path, text, **kw):
+        (tmp_path / "protocol.md").write_text(text)
+        return _review(protocol_locked_at="2026-01-01T00:00:00Z", **kw)
+
+    def test_locking_records_planned_passes(self, tmp_path, capsys):
+        rd = _setup(tmp_path, 1, status=ReviewStatus.pico_formulated)
+        assert state_manager.load(rd).screening_passes_planned is None
+        protocol_generator.save({"protocol_text": "# P"}, rd)
+        assert state_manager.load(rd).screening_passes_planned == 2
+
+    @pytest.mark.parametrize("wording", ["dual-pass LLM", "Dual pass LLM"])
+    def test_legacy_dual_pass_protocol_run_once(self, tmp_path, wording):
+        review = self._with_protocol(tmp_path, f"All records undergo {wording} screening.")
+        output_formatter._write_ai_disclosure(review, tmp_path)
+        output_formatter._write_prisma_flow(review, tmp_path / "prisma_flow.md", [])
+        for text in (_method(review, tmp_path), (tmp_path / "ai_disclosure.md").read_text(),
+                     (tmp_path / "prisma_flow.md").read_text()):
+            assert "Protocol deviation: the protocol planned two" in text
+
+    def test_legacy_protocol_without_the_wording(self, tmp_path):
+        assert "deviation" not in _method(self._with_protocol(tmp_path, "Screened."), tmp_path)
+
+    def test_planned_one_ran_two(self):
+        r = _dual()
+        r.screening_passes_planned = 1
+        assert "Protocol deviation: the protocol planned one" in _method(r)
+
+    @pytest.mark.parametrize("review", [_dual(), _review()])
+    def test_no_deviation_when_plan_matches(self, review):
+        review.screening_passes_planned = 2 if review.screening_agreement else 1
+        assert "deviation" not in _method(review)
+
+    def test_probe_reports_planned_passes(self, tmp_path, capsys):
+        rd = _setup(tmp_path, 1, passes=1, protocol_locked_at="2026-01-01T00:00:00Z")
+        assert _prepare(capsys, rd)["screening_passes_planned"] is None  # e.g. quick: no protocol
+        (rd / "protocol.md").write_text("dual-pass")
+        assert _prepare(capsys, rd)["screening_passes_planned"] == 2

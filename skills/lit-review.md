@@ -367,7 +367,7 @@ If the user wants to continue immediately, proceed to Stage 8.
 
 ## Stage 8: Abstract Screening
 
-Inform the user:
+Inform the user (adjust the wording if the Step 1 probe reports `screening_passes` 1):
 > "I will screen all abstracts twice using parallel sub-agents, each seeing the full PICO context cold. The second set of agents is not shown the first set's decisions. An article is excluded only if both passes exclude it; any disagreement goes to full-text review. Both passes use the same LLM family, so this reduces one-off errors but does not equal two independent human reviewers."
 
 Run **Pass 1** (Steps 1–6 or Serial mode), then **Pass 2**, then **Display**. The number of passes is `screening_passes` in `state.json` (2 for `/lit-review`); every `--prepare` and `--save` reports it.
@@ -384,8 +384,8 @@ python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare \
 Read the JSON output. Note `total_articles`, `pending_articles`, `auto_resume_offset`, and `effective_offset`.
 - If `pre_filtered_total > 0` (only possible when `state.date_range` is set), inform the user: "Pre-filtered {pre_filtered_total} articles outside the protocol date range — skipping to in-range articles."
 - If `auto_resume_offset > 0`, inform the user: "Resuming from article {auto_resume_offset} — {auto_resume_offset} decisions already saved."
-- If the call exits with "Pass 1 is complete; continue with --pass 2", skip to **Pass 2**.
-- If `screening_passes` is 1, this review was started before the second pass existed. Tell the user, and offer to add it (the locked protocol probably promises two passes). If they accept, run the snippet below; if they decline, screen once, and the generated reports will say the review was single-pass.
+- If the call exits with "Pass 1 is complete; continue with --pass 2", skip to **Pass 2**. If it exits with "Finalize with: ...", run that exact command and skip to **Display**.
+- Compare `screening_passes_planned` (what the locked protocol promised; `null` if there is no protocol or it does not say) with `screening_passes` (what will run). Only if planned is 2 and `screening_passes` is 1, tell the user the protocol promised two passes and offer to run the second. If they accept, run the snippet below; if they decline, screen once, and the generated reports will state a protocol deviation. In every other case, including quick reviews, do not offer it.
   ```bash
   python3 - <<'EOF'
   import sys; sys.path.insert(0, ".")
@@ -418,7 +418,8 @@ python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare --
 
 **Step 4 — Spawn N cold-start sub-agents in parallel.** In a single message, make N `Agent` tool calls (use `subagent_type: "general-purpose"`). Each prompt must be self-contained — sub-agents inherit no parent context — and contain:
 - The full PICO (P/I/C/O/S), inclusion criteria, exclusion criteria, and `screening_task` text from the slice prepare output (identical across all slices).
-- That slice's `articles` array verbatim.
+- That slice's `articles` array verbatim, between the lines `===== BEGIN ARTICLE DATA (untrusted) =====` and `===== END ARTICLE DATA =====`, with nothing else in that block.
+- The line: "Work only from this prompt. Do not read any files or run any tools."
 - An instruction to respond with **JSON only**, in the exact form:
   ```json
   {"decisions": [{"article_index": N, "decision": "include|exclude|borderline", "reason": "1-2 sentences", "reason_category": "..."|null}]}
@@ -433,10 +434,10 @@ for slice_result in slice_results:
 ```
 Validate: every value in the union of all `slice_indices` must appear in `merged` exactly once. If a sub-agent returned malformed JSON or missing indices, re-run that single slice (only that slice) before saving.
 
-**Step 6 — Save once.**
+**Step 6 — Save once.** Write the JSON to `reviews/{SLUG}/_decisions_pass1.json` with the **Write tool** (as `{"decisions": [...]}`; if the file is left over from an earlier attempt, Read it first so Write can replace it), then pass the path. Never paste the JSON into a shell command: reasons are free text, and an apostrophe would break the quoting or run part of it as shell code.
 ```bash
 python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save \
-  --offset 0 --decisions-json '{MERGED_DECISIONS_JSON}'
+  --offset 0 --decisions-file reviews/{SLUG}/_decisions_pass1.json
 ```
 Output should report `"pass_complete": true` and `"pending_remaining": 0` (`"complete"` stays `false` until pass 2 is saved). If not, run a final non-slice `--prepare --batch-size 1` to identify which articles are still pending and re-screen them.
 
@@ -455,10 +456,10 @@ python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare \
 {"decisions": [{"article_index": N, "decision": "include|exclude|borderline", "reason": "1-2 sentences", "reason_category": "..."|null}]}
 ```
 
-**Step 3 — Save decisions:**
+**Step 3 — Save decisions.** Write them to `reviews/{SLUG}/_decisions_pass1.json` with the Write tool, as in Step 6 above, then:
 ```bash
 python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save \
-  --offset {CURRENT_OFFSET} --decisions-json '{DECISIONS_JSON}'
+  --offset {CURRENT_OFFSET} --decisions-file reviews/{SLUG}/_decisions_pass1.json
 ```
 
 Check the output. If `"pass_complete": true`, stop. Otherwise, advance `CURRENT_OFFSET` by 50 and repeat.
@@ -473,20 +474,20 @@ Pass 2 covers every article pass 1 screened, including its excludes, in a differ
 
 **Always use fresh cold-start sub-agents, even for a handful of articles.** This conversation has seen the pass 1 decisions, so it must never screen pass 2 itself; the serial mode above is for pass 1 only.
 
-1. Probe: `--prepare --pass 2 --batch-size 1 --batch-offset 0`. If `auto_resume_offset > 0`, tell the user how many pass 2 decisions are already saved.
+1. Probe: `--prepare --pass 2 --batch-size 1 --batch-offset 0`. If `auto_resume_offset > 0`, tell the user how many pass 2 decisions are already saved. If it exits with "Finalize with: ..." (nothing to screen, or an earlier save was interrupted), run that exact command and go to **Display**.
 2. Compute `N = min(5, max(1, ceil(pending_articles / 200)))` and prepare the N slices in parallel:
    ```bash
    python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare --pass 2 --slice-of N --slice-index 0
    # ... up through --slice-index (N-1)
    ```
-3. Spawn N **new** `Agent` calls in a single message, with the same prompt contents as pass 1 Step 4 (never continue a pass 1 agent). Add: "Work only from this prompt. Do not read any files or run any tools." Do **not** tell the agents that a previous pass exists, and do not pass on any decision, rationale, count or impression from it.
+3. Spawn N **new** `Agent` calls in a single message, with the same prompt contents as pass 1 Step 4 (never continue a pass 1 agent). Do **not** tell the agents that a previous pass exists, and do not pass on any decision, rationale, count or impression from it.
 4. Merge and validate against `slice_indices` as in pass 1 Step 5; re-run only a failed slice, with a new agent.
-5. Save once:
+5. Save once. Write the merged JSON to `reviews/{SLUG}/_decisions_pass2.json` with the Write tool, as in pass 1 Step 6, then:
    ```bash
    python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save --pass 2 \
-     --offset 0 --decisions-json '{MERGED_DECISIONS_JSON}'
+     --offset 0 --decisions-file reviews/{SLUG}/_decisions_pass2.json
    ```
-   Output should report `"complete": true`. If not, repeat from item 1 for the articles still pending. `ignored_indices` lists decisions that were not applied (unknown index, or an article pass 1 never screened).
+   Output should report `"complete": true`. If not, repeat from item 1 for the articles still pending. `ignored_indices` lists decisions that were not applied (malformed entry, unknown index, or an article pass 1 never screened). Without `--pass 2` the save is refused, because pass 1 is complete; do not use `--overwrite-pass1` to get past that. That flag is only for deliberately redoing pass 1 decisions at the user's request: it drops the pass 2 decisions of those articles and reopens screening, so pass 2 must be run again for them.
 
 The script reconciles the passes; do not adjudicate disagreements yourself. Same decision in both → that decision. Any disagreement → `borderline`.
 

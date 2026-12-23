@@ -50,14 +50,17 @@ _Last reviewed: 2026-12-23_
   correlated, so agreement and Cohen's kappa measure consistency, not accuracy, and do not
   equal agreement between two independent human reviewers.
 - **Blinding depends on the skill being followed.** The script never outputs pass 1 decisions
-  when preparing pass 2, but they are stored in `articles_screened.json`. The skill tells
-  pass 2 agents not to read files; nothing enforces it.
+  when preparing pass 2, but they are stored in the review folder. The skill tells the
+  screening agents not to read files; nothing enforces it.
+- **Abstracts are untrusted text.** Screening prompts mark them as data and say to ignore
+  instructions inside them. That lowers the risk of prompt injection but does not remove it.
 - **Some records are screened once.** Citation-chased candidates (Stage 8.5), Checkpoint 6
   iteration candidates, and `/lit-review-update` candidates get a single pass, as does
   everything in `/lit-review-quick`. Agreement figures cover database-search records only.
 - **Reviews screened before the second pass existed were single-pass**, whatever their
   protocol or older documentation said. Their state loads as single-pass and regenerated
-  reports say so.
+  reports say so. They also report a protocol deviation if the locked protocol contains the
+  old template's words "dual-pass"; a protocol that phrased it differently is not detected.
 
 ## Classification and labels
 
@@ -83,6 +86,14 @@ _Last reviewed: 2026-12-23_
   quick-review detector checks for `review_type == narrative`, but quick reviews
   are saved as `scoping`. Validation therefore fails on missing source files
   rather than giving a clear message.
+
+## Command-line handling
+
+- **Most saves still pass LLM text through the shell.** Abstract screening reads decisions
+  from a file (`--decisions-file`). The other skill steps still put JSON inside single quotes
+  on the command line (`--input-json`, `--answers-json`, `iteration_manager --decisions-json`,
+  `--runlog-*`), so an apostrophe in the text can break the command or, with hostile text, run
+  part of it as shell code. Review such commands before approving them.
 
 ## Tests and environment
 

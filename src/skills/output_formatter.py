@@ -36,7 +36,8 @@ from src.integrations.sources import display_names
 from src.models.article import Article
 from src.models.review import Review, ReviewStatus
 from src.skills._base import die, parse_save_input, prepare_output
-from src.skills.abstract_screener import BATCH_SIZE_DEFAULT as SCREEN_BATCH, DATE_OUT_OF_RANGE
+from src.skills.abstract_screener import BATCH_SIZE_DEFAULT as SCREEN_BATCH
+from src.skills.abstract_screener import DATE_OUT_OF_RANGE, planned_screening_passes
 from src.skills.data_extractor import BATCH_SIZE_DEFAULT as EXTRACT_BATCH
 from src.skills.data_extractor import _write_evidence_table
 from src.skills.quality_appraiser import BATCH_SIZE_DEFAULT as APPRAISE_BATCH
@@ -70,16 +71,22 @@ def _today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
-def _screening_method(review: Review) -> str:
+def _screening_method(review: Review, review_dir: Path) -> str:
     """How abstracts were screened in this review, from what state records as having happened."""
     p = review.prisma_counts
     agreement = review.screening_agreement
+    planned = planned_screening_passes(review, review_dir)
     if agreement is None:
         text = (
             "Database-search records were screened in a single LLM pass; there was no second "
             "independent screening."
         )
-        if review.screening_passes == 2:
+        if planned == 2:
+            text += (
+                " Protocol deviation: the protocol planned two screening passes, but only one was "
+                "completed."
+            )
+        elif review.screening_passes == 2:
             text += " A second pass was planned but not completed."
     elif agreement.double_screened == 0:
         text = "Two LLM passes were planned, but no records needed LLM screening."
@@ -97,6 +104,11 @@ def _screening_method(review: Review) -> str:
             "passes excluded it. Both passes used the same LLM family, so their errors may be "
             "correlated; this does not equal two independent human reviewers."
         )
+    if agreement is not None and planned == 1:
+        text += (
+            " Protocol deviation: the protocol planned one screening pass, but a second was added."
+        )
+    # Only the date pre-filter can set this category; abstract_screener rejects it from an LLM.
     date_excluded = p.excluded_screening.get(DATE_OUT_OF_RANGE, 0)
     if date_excluded:
         text += (
@@ -155,7 +167,7 @@ def _write_prisma_flow(review: Review, output_path: Path, articles: list[Article
         "## Screening (Stream 1)",
         "",
         f"- Records screened (title/abstract): **{p.screened}**",
-        f"- Screening method: {_screening_method(review)}",
+        f"- Screening method: {_screening_method(review, output_path.parent)}",
         f"- Records excluded at screening: **{sum(excluded_screening.values())}**",
     ]
 
@@ -358,7 +370,7 @@ def _write_ai_disclosure(review: Review, review_dir: Path) -> None:
         "",
         "## Abstract Screening Method",
         "",
-        _screening_method(review),
+        _screening_method(review, review_dir),
         "",
         "## Human Review Points",
         "",
@@ -552,7 +564,7 @@ def prepare(review_dir: Path) -> None:
             "databases": display_names(review.sources_searched),
             "identified": prisma.identified,
             "screened": prisma.screened,
-            "screening_method": _screening_method(review),
+            "screening_method": _screening_method(review, review_dir),
             "eligibility": prisma.eligibility,
             "included": prisma.included,
             "citation_chasing_added": prisma.citation_chasing_added,
