@@ -20,9 +20,11 @@ Text from a person, a model or a paper (questions, answers, decisions, reasons, 
 1. Use the **Write tool** to put it in the file the step names, `reviews/{SLUG}/_input_*`. It is JSON unless the name ends in `.txt`. Every step has its own file name; use exactly that one.
 2. Run the step's command, which passes only the path.
 
-Never paste such text into a command, an `echo`, or a heredoc. An apostrophe would break it, and hostile text in a paper could run as code. If Write refuses because the file is left over from an earlier run, Read it and Write again. Do not run the command until Write has succeeded, or it would save the old contents.
+Never paste such text into a command, an `echo`, or a heredoc. An apostrophe would break it, and hostile text in a paper could run as code.
 
-`{SLUG}` goes on the command line, so it may contain only letters, digits, `-`, `_` and `.`. Check any slug the user types.
+Each file works for **one** command: the script renames it to `<name>.used` as it reads it, even if the command then fails. So Write the file again before every run, including a retry or the next batch. If a command says "Write it first", do that; never rename a `.used` file back. If Write refuses because a file is left over from an interrupted run, Read it and Write again.
+
+`{SLUG}` goes on the command line, so it must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`: letters, digits, `.`, `_` and `-`, starting with a letter or digit (so never `.` or `..`). Check any slug the user types.
 
 ---
 
@@ -49,9 +51,10 @@ from pathlib import Path
 sys.path.insert(0, ".")
 from src.agent import state as sm
 from src.models.review import Review, ReviewType, ScreeningMode
+from src.skills._base import read_input_file
 
 review_dir = Path("reviews/{SLUG}")
-question = json.loads((review_dir / "_input_new_review.json").read_text(encoding="utf-8"))["raw_question"]
+question = json.loads(read_input_file(review_dir / "_input_new_review.json"))["raw_question"]
 review = Review(
     review_id="{SLUG}",
     raw_question=question,

@@ -95,8 +95,10 @@ _Last reviewed: 2026-12-23_
   and paper-derived text to `reviews/{slug}/_input_*` files and pass only the path. The older
   inline options (`--input-json` and similar) still work, and nothing stops an agent from using
   them. Text pasted into a shell command can break it or run as code.
-- **Scratch files stay behind.** `_input_*` files are gitignored and not packaged, but they are
-  not deleted after use.
+- **Used scratch files stay behind.** Reading an `_input_*` file renames it to
+  `_input_*.used`, so a later run cannot save it again by mistake. The renamed files are
+  gitignored and not packaged, but they are not deleted. A command that fails has also used up
+  its file, so the file must be written again before a retry.
 
 ## Tests and environment
 

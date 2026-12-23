@@ -159,3 +159,65 @@ def test_scratch_files_are_distinct_per_step_and_gitignored() -> None:
     assert {p: s for p, s in steps.items() if len(s) > 1} == {}
     ignored = (SKILLS_DIR.parent / ".gitignore").read_text().splitlines()
     assert ignored.index("reviews/*/_input_*") > ignored.index("!reviews/demo-*/")
+
+
+def _stale_input_problems(markdown: str) -> list[str]:
+    """Commands that could read a scratch file left over from an earlier run.
+
+    A fence that reads one holds that single command, and the prose since the previous shell
+    fence says to Write the file. Heredocs read it with read_input_file, which uses it up.
+    """
+    problems = []
+    prose_start = 0
+    for fence in _FENCE.finditer(markdown):
+        lang, block = fence.group(2), fence.group(3)
+        if lang not in ("bash", "sh", "zsh", "shell") and "python3 " not in block:
+            continue
+        prose = markdown[prose_start:fence.start()]
+        prose_start = fence.end()
+        names = set(re.findall(r"--[a-z0-9-]+-file \S*?(_input_\w+\.\w+)", block))
+        for _, body in _HEREDOC.findall(block):
+            for line in body.splitlines():
+                name = re.search(r"_input_\w+\.\w+", line)
+                if name and "write_text(" not in line:
+                    names.add(name.group())
+                    if "read_input_file(" not in line:
+                        problems.append(f"heredoc does not use up {name.group()}")
+        if names and len(re.findall(r"\bpython3 ", block)) > 1:
+            problems.append(f"{sorted(names)} read in a fence with another command")
+        problems += [f"no step before the fence writes {n}" for n in sorted(names) if n not in prose]
+    return problems
+
+
+@pytest.mark.parametrize("skill_file", SKILL_FILES, ids=[f.name for f in SKILL_FILES])
+def test_scratch_files_are_written_between_prepare_and_save(skill_file: Path) -> None:
+    assert _stale_input_problems(skill_file.read_text(encoding="utf-8")) == []
+
+
+_SAVE = "python3 -m x --save --input-file reviews/{SLUG}/_input_x.json\n"
+
+
+@pytest.mark.parametrize("bad", [
+    f"Write `_input_x.json`:\n```bash\npython3 -m x --prepare\n# Write _input_x.json\n{_SAVE}```",
+    f"```bash\npython3 -m x --prepare\n```\nThen save:\n```bash\n{_SAVE}```",
+    f"Write `_input_x.json`.\n```bash\npython3 -m x --prepare\n```\n```bash\n{_SAVE}```",
+    "Write `_input_x.json`.\n```bash\npython3 - <<'EOF'\nq = (rd / \"_input_x.json\").read_text()\nEOF\n```",
+])
+def test_stale_input_check_catches(bad: str) -> None:
+    assert _stale_input_problems(bad)
+
+
+def test_stale_input_check_accepts_split_fences() -> None:
+    assert _stale_input_problems(
+        f"```bash\npython3 -m x --prepare\n```\nWrite `_input_x.json`, then run:\n```bash\n{_SAVE}```") == []
+
+
+@pytest.mark.parametrize("skill_file", SKILL_FILES, ids=[f.name for f in SKILL_FILES])
+def test_every_skill_states_the_slug_rule(skill_file: Path) -> None:
+    text = skill_file.read_text(encoding="utf-8")
+    rule = re.search(r"it must match `(\^\S+\$)`", text)
+    assert rule, "no slug rule"
+    for slug in ("icu-mobility-2026-04", "a.b_c", "7x"):
+        assert re.match(rule.group(1), slug)
+    for slug in (".", "..", "../x", "-rf", "_x", "", "a b", "a;b", "a/b", "$(x)"):
+        assert not re.match(rule.group(1), slug)

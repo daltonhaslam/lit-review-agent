@@ -16,9 +16,11 @@ Text from a person, a model or a paper (questions, answers, decisions, reasons, 
 1. Use the **Write tool** to put it in the file the step names, `reviews/{SLUG}/_input_*`. It is JSON unless the name ends in `.txt`. Every step has its own file name; use exactly that one.
 2. Run the step's command, which passes only the path.
 
-Never paste such text into a command, an `echo`, or a heredoc. An apostrophe would break it, and hostile text in a paper could run as code. If Write refuses because the file is left over from an earlier run, Read it and Write again. Do not run the command until Write has succeeded, or it would save the old contents.
+Never paste such text into a command, an `echo`, or a heredoc. An apostrophe would break it, and hostile text in a paper could run as code.
 
-`{SLUG}` goes on the command line, so it may contain only letters, digits, `-`, `_` and `.`. Check any slug the user types.
+Each file works for **one** command: the script renames it to `<name>.used` as it reads it, even if the command then fails. So Write the file again before every run, including a retry or the next batch. If a command says "Write it first", do that; never rename a `.used` file back. If Write refuses because a file is left over from an interrupted run, Read it and Write again.
+
+`{SLUG}` goes on the command line, so it must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`: letters, digits, `.`, `_` and `-`, starting with a letter or digit (so never `.` or `..`). Check any slug the user types.
 
 ---
 
@@ -228,9 +230,11 @@ full-text sub-flow, then the extraction stages:
    original included set):
    ```bash
    python3 -m src.skills.fulltext_assessor --review-dir reviews/{SLUG} --prepare --iteration-only
-   # assess each returned article.
-   # Write {"decisions": [{"orig_idx": N, "decision": "include|exclude", "rationale": "...", "study_design": "..."}]}
-   # to reviews/{SLUG}/_input_fulltext_iteration.json, then:
+   ```
+   Assess each returned article. Write
+   `{"decisions": [{"orig_idx": N, "decision": "include|exclude", "rationale": "...", "study_design": "..."}]}`
+   to `reviews/{SLUG}/_input_fulltext_iteration.json`, then run:
+   ```bash
    python3 -m src.skills.fulltext_assessor --review-dir reviews/{SLUG} --save --iteration-only \
      --input-file reviews/{SLUG}/_input_fulltext_iteration.json
    ```
@@ -244,11 +248,13 @@ full-text sub-flow, then the extraction stages:
 ```bash
 python3 -m src.skills.data_extractor --review-dir reviews/{SLUG} --prepare \
   --batch-size 50 --batch-offset 0
-# (Read articles array, apply extraction_task, then Write the JSON to reviews/{SLUG}/_input_extractions.json)
+```
+Read the `articles` array and apply `extraction_task`. Write the JSON to `reviews/{SLUG}/_input_extractions.json`, then run:
+```bash
 python3 -m src.skills.data_extractor --review-dir reviews/{SLUG} --save \
   --batch-size 50 --offset 0 --input-file reviews/{SLUG}/_input_extractions.json
 ```
-Advance by 50 until `"complete": true` (`--batch-offset N` on `--prepare`, `--offset N` on every `--save`).
+Repeat all three steps, advancing by 50, until `"complete": true` (`--batch-offset N` on `--prepare`, `--offset N` on every `--save`).
 
 **Stage 12 (enricher):** pure-data module, no `--prepare`/`--save` needed:
 ```bash
@@ -259,11 +265,13 @@ python3 -m src.skills.enricher --review-dir reviews/{SLUG}
 ```bash
 python3 -m src.skills.quality_appraiser --review-dir reviews/{SLUG} --prepare \
   --batch-size 50 --batch-offset 0
-# (Read articles array, apply appraisal_task, then Write the JSON to reviews/{SLUG}/_input_appraisals.json)
+```
+Read the `articles` array and apply `appraisal_task`. Write the JSON to `reviews/{SLUG}/_input_appraisals.json`, then run:
+```bash
 python3 -m src.skills.quality_appraiser --review-dir reviews/{SLUG} --save \
   --batch-size 50 --offset 0 --input-file reviews/{SLUG}/_input_appraisals.json
 ```
-Advance by 50 until `"complete": true` (`--batch-offset N` on `--prepare`, `--offset N` on every `--save`).
+Repeat all three steps, advancing by 50, until `"complete": true` (`--batch-offset N` on `--prepare`, `--offset N` on every `--save`).
 
 **Stage 14 (evidence_classifier):** pure-data module:
 ```bash
@@ -273,7 +281,9 @@ python3 -m src.skills.evidence_classifier --review-dir reviews/{SLUG}
 **Stage 15 (gap_analyzer):** mirror `/lit-review` Stage 15:
 ```bash
 python3 -m src.skills.gap_analyzer --review-dir reviews/{SLUG} --prepare
-# (Read article_summary, pico_text, evidence_level_distribution, study_design_distribution, recency. Apply gap_task, then Write the JSON to reviews/{SLUG}/_input_gaps.json)
+```
+Read `article_summary`, `pico_text`, `evidence_level_distribution`, `study_design_distribution` and `recency`, and apply `gap_task`. Write the JSON to `reviews/{SLUG}/_input_gaps.json`, then run:
+```bash
 python3 -m src.skills.gap_analyzer --review-dir reviews/{SLUG} --save \
   --input-file reviews/{SLUG}/_input_gaps.json
 ```
@@ -281,7 +291,9 @@ python3 -m src.skills.gap_analyzer --review-dir reviews/{SLUG} --save \
 **Stage 16 Step 1 (synthesizer):**
 ```bash
 python3 -m src.skills.synthesizer --review-dir reviews/{SLUG} --prepare
-# (Read synthesis_context, apply synthesis_task, then Write the JSON to reviews/{SLUG}/_input_synthesis.json)
+```
+Read `synthesis_context` and apply `synthesis_task`. Write the JSON to `reviews/{SLUG}/_input_synthesis.json`, then run:
+```bash
 python3 -m src.skills.synthesizer --review-dir reviews/{SLUG} --save \
   --input-file reviews/{SLUG}/_input_synthesis.json
 ```
@@ -289,7 +301,9 @@ python3 -m src.skills.synthesizer --review-dir reviews/{SLUG} --save \
 **Stage 16 Step 2 (output_formatter):** mirror `/lit-review` Stage 16 Step 2. Run `--prepare`, write the updated executive summary following its `executive_summary_task` (preserve inline author-year citations), then save. `--save` writes `executive_summary` verbatim, so `{}` would overwrite the existing summary with an empty file:
 ```bash
 python3 -m src.skills.output_formatter --review-dir reviews/{SLUG} --prepare
-# (Draft the summary, then Write {"executive_summary": "<markdown>"} to reviews/{SLUG}/_input_summary.json)
+```
+Draft the summary. Write `{"executive_summary": "<markdown>"}` to `reviews/{SLUG}/_input_summary.json`, then run:
+```bash
 python3 -m src.skills.output_formatter --review-dir reviews/{SLUG} --save \
   --input-file reviews/{SLUG}/_input_summary.json
 ```

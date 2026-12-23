@@ -17,7 +17,9 @@ Turns any completed `/lit-review` (or `/lit-review-update`) output into a single
    ```
    Read the JSON. Each row's `slug` is the folder name under `reviews/` — use it as `{SLUG}` (`review_id` can differ). If exactly one `complete` review exists, ask: "Package `{slug}`?" If multiple, list them and ask which to package. If none, tell the user there are no completed reviews to package.
 
-2. Confirm with the user before continuing.
+2. Check the slug, typed or scanned. It goes on the command line, so it must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`: letters, digits, `.`, `_` and `-`, starting with a letter or digit (so never `.` or `..`). If it does not match, stop and ask the user to rename the folder.
+
+3. Confirm with the user before continuing.
 
 ---
 
@@ -81,7 +83,7 @@ python3 -m src.skills.packager --finalize reviews/{SLUG} \
   --artifact "_package_audit.json"
 ```
 
-Take `{PDF_FILENAME}` / `{DOCX_FILENAME}` (basenames) from the `--render` JSON `artifacts` array. Read the JSON.
+Take `{PDF_FILENAME}` / `{DOCX_FILENAME}` (basenames) from the `--render` JSON `artifacts` array. They go on the command line too: if one breaks the slug rule above, stop and tell the user to correct `review_id` in `state.json`. Read the JSON.
 
 ---
 

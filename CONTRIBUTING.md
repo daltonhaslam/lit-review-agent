@@ -43,7 +43,10 @@ python3 tests/test_api_connectivity.py
 Skill steps never put LLM, user or paper-derived text in a shell command or heredoc. They
 write it to `reviews/{SLUG}/_input_<step>.json` and pass the path. In a script, declare such an
 option with `add_text_option` (`src/skills/_base.py`), which adds the `--*-file` form.
-`tests/test_skill_files.py` fails on any other placeholder or quoted argument.
+
+Reading an `_input_*` file uses it up: it is renamed to `<name>.used`, so stale text cannot be
+saved twice. In a skill, keep the prepare command, the Write step and the save command as three
+separate parts, never in one code block. `tests/test_skill_files.py` checks these rules.
 
 ## Deploying the Skill
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Iterator
@@ -51,15 +52,30 @@ def parse_save_input(json_str: str) -> dict[str, Any]:
     return result
 
 
+def read_input_file(path: str | Path, label: str = "input file") -> str:
+    """Return a text file's contents, minus trailing newlines; print an error and exit if unreadable.
+
+    A scratch file (`_input_*`) is used up: it is renamed to `<name>.used`, so a later run or
+    batch cannot save its old contents as new. Other files are left alone.
+    """
+    path = Path(path)
+    scratch = path.name.startswith("_input_")
+    try:
+        text = path.read_text(encoding="utf-8")
+        if scratch:
+            os.replace(path, path.with_name(path.name + ".used"))
+    except (OSError, UnicodeDecodeError) as exc:
+        hint = (" Write it first. Each _input_* file works for one command and is used up even if "
+                "that command fails.") if scratch else ""
+        die(f"Cannot read {label} {path}: {exc}.{hint}")
+    return text.rstrip("\n")
+
+
 class _ReadTextFile(argparse.Action):
-    """Store the contents of the named file, minus trailing newlines, as the option's value."""
+    """Store the contents of the named file as the option's value (see read_input_file)."""
 
     def __call__(self, parser, namespace, path, option_string=None):
-        try:
-            text = Path(path).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            die(f"Cannot read {option_string} {path}: {exc}")
-        setattr(namespace, self.dest, text.rstrip("\n"))
+        setattr(namespace, self.dest, read_input_file(path, option_string))
 
 
 def add_text_option(parser: argparse.ArgumentParser, option: str, **kwargs):
