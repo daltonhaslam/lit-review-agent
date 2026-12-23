@@ -74,8 +74,14 @@ class Article(BaseModel):
     screening_decision: ScreeningDecision = ScreeningDecision.pending
     screening_rationale: Optional[str] = None
     screening_reason_category: Optional[str] = None
+    # Per-pass LLM decisions. None = not screened by that pass (date-prefiltered, citation-chased
+    # and iteration articles have neither). screening_decision above is the reconciled result.
     screening_pass1: Optional[str] = None
+    screening_pass1_rationale: Optional[str] = None
+    screening_pass1_reason_category: Optional[str] = None
     screening_pass2: Optional[str] = None
+    screening_pass2_rationale: Optional[str] = None
+    screening_pass2_reason_category: Optional[str] = None
     screening_disagreement: bool = False
 
     # Full-text eligibility

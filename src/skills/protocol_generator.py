@@ -53,10 +53,10 @@ Write a complete PROSPERO-style protocol — no generic placeholders. Use exactl
 Search strategy will be constructed after protocol approval using MeSH controlled vocabulary and free-text terms per PICO aspect. Full stepwise query history will be documented in `search_log.md` upon completion of Stage 4 (Query Construction).
 
 ## 6. Selection Process
-[Describe dual-pass LLM abstract screening; human review of borderlines; full-text eligibility for all passing articles.]
+[Describe exactly this process, without adding reviewers or passes: {ABSTRACT_SCREENING}. Records marked include or borderline go to full-text eligibility assessment; a human approves the final included set.]
 
 ### Citation Searching
-Backward (reference lists) and forward (citing papers) citation searching will be conducted on abstract-screened includes prior to full-text retrieval. Citation-chased candidates will be title/abstract screened against PICO criteria; includes will be added to the retrieval list alongside database-search articles. This enables a single library retrieval request covering both streams.
+Backward (reference lists) and forward (citing papers) citation searching will be conducted on abstract-screened includes prior to full-text retrieval. Citation-chased candidates will be title/abstract screened against PICO criteria in one LLM pass; includes will be added to the retrieval list alongside database-search articles. This enables a single library retrieval request covering both streams.
 
 ## 7. Data Extraction Plan
 [Fields: study design, N, follow-up duration, intervention details, comparator, primary outcome with effect size + 95% CI + p-value, secondary outcomes, author conclusions, funding source, conflict of interest.]
@@ -70,6 +70,17 @@ Backward (reference lists) and forward (citing papers) citation searching will b
 ## 10. Protocol Registration
 This protocol was registered internally prior to search commencement. For reviews intended for publication, PROSPERO registration is recommended.\
 """
+
+_ABSTRACT_SCREENING = {
+    1: "a single LLM pass over titles and abstracts, with no second independent screening",
+    2: (
+        "two separate LLM passes over titles and abstracts, the second not shown the first's "
+        "decisions; any disagreement is treated as borderline and goes to full-text review, so a "
+        "record is excluded only when both passes exclude it; percent agreement and Cohen's kappa "
+        "are reported; both passes use the same LLM family, so this does not equal two independent "
+        "human reviewers"
+    ),
+}
 
 
 class ProtocolLockedError(Exception):
@@ -98,6 +109,7 @@ def prepare(review_dir: Path) -> None:
         "review_id": review.review_id,
         "review_type": review.review_type.value if review.review_type else "systematic",
         "screening_mode": review.screening_mode.value,
+        "screening_passes": review.screening_passes,
         "raw_question": review.raw_question,
         "pico": {
             "P": pico.P,
@@ -108,7 +120,9 @@ def prepare(review_dir: Path) -> None:
         },
         "inclusion_criteria": pico.inclusion_criteria,
         "exclusion_criteria": pico.exclusion_criteria,
-        "protocol_structure": PROTOCOL_STRUCTURE,
+        "protocol_structure": PROTOCOL_STRUCTURE.replace(
+            "{ABSTRACT_SCREENING}", _ABSTRACT_SCREENING[review.screening_passes]
+        ),
         "task": (
             "Write the full PROSPERO-style protocol following the structure above. "
             "Make every section concrete — no placeholder text. "

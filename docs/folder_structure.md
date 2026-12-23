@@ -43,7 +43,7 @@ lit-review-agent/
 │   │   ├── multi_source_retriever.py   # Stage 5 — PubMed, OpenAlex, S2 (Europe PMC opt-in)
 │   │   ├── aggregator.py               # Stage 6 — normalize + tag sources
 │   │   ├── deduplicator.py             # Stage 7 — DOI → title sim → author/year fallback
-│   │   ├── abstract_screener.py        # Stage 8 — dual-pass LLM; --prepare / --save; batched
+│   │   ├── abstract_screener.py        # Stage 8 — two LLM passes (--pass 1|2); --prepare / --save; batched
 │   │   ├── citation_chaser.py          # Stage 8.5 — backward (CrossRef) + forward (S2); appends includes to screened set
 │   │   ├── retrieval_list_generator.py # Stage 9 — combined CSV (database + citation-chased)
 │   │   ├── pdf_downloader.py           # Stages 9.5 / 9.6 — OA waterfall (Unpaywall + PMC),
@@ -149,7 +149,7 @@ make deploy
 which copies each of the four skill files into its own `~/.claude/skills/{name}/SKILL.md`. Re-run it any time you pull skill changes.
 
 ### `config/settings.yaml`
-Reference only: not loaded by any code. Effective defaults are constants in `src/` (e.g. `multi_source_retriever.py`, `models/review.py`); `max_iterations` is stored per review in `state.json`, and `screening_mode` is a stored label that does not change batching (the batch size is 50 in all stage modules).
+Reference only: not loaded by any code. Effective defaults are constants in `src/` (e.g. `multi_source_retriever.py`, `models/review.py`); `max_iterations` is stored per review in `state.json`, and `screening_mode` is a stored label that does not change batching or the number of screening passes (that is `screening_passes`, also per review) (the batch size is 50 in all stage modules).
 
 ```yaml
 max_iterations: 3

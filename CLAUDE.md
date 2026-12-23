@@ -55,10 +55,11 @@ Full architecture: `docs/architecture.md`
 
 ## Key Design Constraints
 
+- **Report what happened:** Generated text about screening derives from state (`screening_agreement`), never hard-coded. Quick, citation-chasing, iteration and update screening are single-pass
 - **State-driven:** Never rely on conversation history; always load `state.json`
 - **Session-safe:** Every human checkpoint = safe to end session and resume later
 - **Token efficiency:** Batch 50 articles per conversation turn (parallel sub-agent slices) for screening; load only current-stage data
-- **Academic rigor:** Dual-pass screening, protocol locked before search, PRISMA tracking, citation chasing, quality appraisal per study type
+- **Academic rigor:** Two-pass abstract screening in `/lit-review` (pass 2 blind; reconciled in code; `screening_passes` in state), protocol locked before search, PRISMA tracking, citation chasing, quality appraisal per study type
 - **No PHI:** Reviews are research questions, not patient data
 
 ---

@@ -78,6 +78,15 @@ class PRISMACounts(BaseModel):
     excluded_fulltext: Dict[str, int] = Field(default_factory=dict)
 
 
+class ScreeningAgreement(BaseModel):
+    """Inter-pass agreement for articles screened by both abstract-screening passes."""
+    double_screened: int = 0
+    disagreements: int = 0
+    percent_agreement: Optional[float] = None  # None when nothing was double-screened
+    kappa: Optional[float] = None              # Cohen's kappa; None when undefined
+    table: Dict[str, Dict[str, int]] = Field(default_factory=dict)  # {pass1: {pass2: n}}
+
+
 class DateRange(BaseModel):
     start: Optional[int] = None  # publication year (inclusive)
     end: Optional[int] = None    # publication year (inclusive)
@@ -87,6 +96,11 @@ class Review(BaseModel):
     review_id: str
     review_type: Optional[ReviewType] = None
     screening_mode: ScreeningMode = ScreeningMode.thorough
+    # Abstract-screening passes required before Stage 8 finalizes. Default 1, so state files that
+    # predate the second pass load as the single-pass reviews they were.
+    screening_passes: int = Field(default=1, ge=1, le=2)
+    # Set only when a second pass actually completed; reports derive "dual-pass" from this.
+    screening_agreement: Optional[ScreeningAgreement] = None
     status: ReviewStatus = ReviewStatus.new
     raw_question: str = ""
 

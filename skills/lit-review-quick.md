@@ -41,6 +41,7 @@ review = Review(
     raw_question="{QUESTION}",
     review_type=ReviewType.scoping,
     screening_mode=ScreeningMode.fast,
+    screening_passes=1,  # deliberately single-pass
 )
 sm.save(review, review_dir)
 print(json.dumps({"review_id": review.review_id}))
@@ -120,7 +121,7 @@ Display the deduplication result from the deduplicator output: "{before} records
 
 ## Stage Q3: Fast Screening
 
-Screen abstracts in batches of 20. Get the first batch:
+Screen abstracts once, in batches of 20. The quick path deliberately has no second screening pass (`screening_passes=1`), and `ai_disclosure.md` and `prisma_flow.md` say so. Get the first batch:
 
 ```bash
 python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare \
@@ -268,7 +269,7 @@ Display the artifact list from the full review (Stage 16 Step 2), reporting `art
 |---|---|---|
 | PICO depth | Fundamental Four + full PICO | Abbreviated PICO |
 | Protocol | PROSPERO-style, locked | None |
-| Screening | Dual-pass | Single-pass, liberal threshold (borderlines kept) |
+| Screening | Two LLM passes, the second blind to the first; disagreements go to full text | Single-pass, liberal threshold (borderlines kept) |
 | Full-text eligibility | Yes | No |
 | Quality appraisal | AMSTAR-2 / RoB 2.0 / STROBE / COREQ / SANRA / Expert Opinion | None |
 | Evidence classification | NHMRC I–IV | None |

@@ -3,7 +3,7 @@
 Current limitations, stated plainly. To report something new, open a
 [GitHub issue](https://github.com/daltonhaslam/lit-review-agent/issues).
 
-_Last reviewed: 2026-10-17_
+_Last reviewed: 2026-12-23_
 
 ## By design
 
@@ -43,6 +43,22 @@ _Last reviewed: 2026-10-17_
   API calls but never set `date_range` in `state.json`, so Stage 8's date
   pre-filter never runs.
 
+## Screening
+
+- **Two LLM passes are not two reviewers.** `/lit-review` screens abstracts twice, with the
+  second pass blind to the first, but both passes use the same LLM family. Their errors are
+  correlated, so agreement and Cohen's kappa measure consistency, not accuracy, and do not
+  equal agreement between two independent human reviewers.
+- **Blinding depends on the skill being followed.** The script never outputs pass 1 decisions
+  when preparing pass 2, but they are stored in `articles_screened.json`. The skill tells
+  pass 2 agents not to read files; nothing enforces it.
+- **Some records are screened once.** Citation-chased candidates (Stage 8.5), Checkpoint 6
+  iteration candidates, and `/lit-review-update` candidates get a single pass, as does
+  everything in `/lit-review-quick`. Agreement figures cover database-search records only.
+- **Reviews screened before the second pass existed were single-pass**, whatever their
+  protocol or older documentation said. Their state loads as single-pass and regenerated
+  reports say so.
+
 ## Classification and labels
 
 - **NHMRC mapping differs from the NHMRC 2009 table.** Interrupted time series
@@ -51,7 +67,7 @@ _Last reviewed: 2026-10-17_
   This is pending maintainer review.
 - **`review_type` and `screening_mode` are labels.** Both are stored and shape the
   Claude-written protocol, but no pipeline stage changes its behavior based on
-  them. Every review type runs the same stages and the same quality appraisal.
+  them. The number of screening passes is set separately, by `screening_passes`. Every review type runs the same stages and the same quality appraisal.
 - **`config/settings.yaml` is not loaded.** Effective defaults are constants in
   `src/`.
 - **GRADE is not implemented.** It appears in the docs as reference methodology

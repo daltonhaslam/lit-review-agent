@@ -49,6 +49,7 @@ review = Review(
     review_id="{SLUG}",
     raw_question="{QUESTION}",
     screening_mode=ScreeningMode.thorough,
+    screening_passes=2,
 )
 sm.save(review, review_dir)
 print(json.dumps({"review_id": review.review_id, "review_dir": str(review_dir)}))
@@ -73,7 +74,7 @@ Route based on `review.status` from `state.json`:
 | `queries_built` | Tell user Phase 1 complete; queries ready for Session 2 retrieval |
 | `retrieved` | Stage 6: Aggregation |
 | `aggregated` | Stage 7: Deduplication |
-| `deduplicated` | Checkpoint 3 — show PRISMA identified count; offer to proceed to Stage 8 |
+| `deduplicated` | Checkpoint 3 — show PRISMA identified count; offer to proceed to Stage 8. If `articles_screened.json` exists, screening is part-way through: go straight to Stage 8, whose probes find the right pass and position |
 | `abstract_screening` | Stage 8.5: Citation Chasing |
 | `citation_chased` | Stage 9: Retrieval List Generation |
 | `retrieval_list_generated` | Stage 9.5: Automated PDF Download |
@@ -356,7 +357,7 @@ Then reach **Checkpoint 3**.
 >
 > - Identified (post-dedup): {prisma_identified} records
 >
-> **Safe session break point.** Phase 3 (Screening) is next — title/abstract screening using dual-pass LLM review. End this session when ready; resume with `/lit-review`."
+> **Safe session break point.** Phase 3 (Screening) is next — title/abstract screening in two separate LLM passes, the second blind to the first. End this session when ready; resume with `/lit-review`."
 
 If ending: **→ Run Session Note Procedure before closing.**
 
@@ -367,7 +368,11 @@ If the user wants to continue immediately, proceed to Stage 8.
 ## Stage 8: Abstract Screening
 
 Inform the user:
-> "I will screen all abstracts using parallel sub-agents — each sees the full PICO context cold, so screening calibration stays consistent across the whole set."
+> "I will screen all abstracts twice using parallel sub-agents, each seeing the full PICO context cold. The second set of agents is not shown the first set's decisions. An article is excluded only if both passes exclude it; any disagreement goes to full-text review. Both passes use the same LLM family, so this reduces one-off errors but does not equal two independent human reviewers."
+
+Run **Pass 1** (Steps 1–6 or Serial mode), then **Pass 2**, then **Display**. The number of passes is `screening_passes` in `state.json` (2 for `/lit-review`); every `--prepare` and `--save` reports it.
+
+### Pass 1
 
 ### Step 1 — Probe pending count (also handles auto-resume)
 
@@ -379,6 +384,19 @@ python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare \
 Read the JSON output. Note `total_articles`, `pending_articles`, `auto_resume_offset`, and `effective_offset`.
 - If `pre_filtered_total > 0` (only possible when `state.date_range` is set), inform the user: "Pre-filtered {pre_filtered_total} articles outside the protocol date range — skipping to in-range articles."
 - If `auto_resume_offset > 0`, inform the user: "Resuming from article {auto_resume_offset} — {auto_resume_offset} decisions already saved."
+- If the call exits with "Pass 1 is complete; continue with --pass 2", skip to **Pass 2**.
+- If `screening_passes` is 1, this review was started before the second pass existed. Tell the user, and offer to add it (the locked protocol probably promises two passes). If they accept, run the snippet below; if they decline, screen once, and the generated reports will say the review was single-pass.
+  ```bash
+  python3 - <<'EOF'
+  import sys; sys.path.insert(0, ".")
+  from pathlib import Path
+  from src.agent import state as sm
+  rd = Path("reviews/{SLUG}")
+  r = sm.load(rd)
+  r.screening_passes = 2
+  sm.save(r, rd)
+  EOF
+  ```
 
 ### Step 2 — Choose mode
 
@@ -420,7 +438,7 @@ Validate: every value in the union of all `slice_indices` must appear in `merged
 python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save \
   --offset 0 --decisions-json '{MERGED_DECISIONS_JSON}'
 ```
-Output should report `"complete": true` and `"pending_remaining": 0`. If not, run a final non-slice `--prepare --batch-size 1` to identify which articles are still pending and re-screen them.
+Output should report `"pass_complete": true` and `"pending_remaining": 0` (`"complete"` stays `false` until pass 2 is saved). If not, run a final non-slice `--prepare --batch-size 1` to identify which articles are still pending and re-screen them.
 
 ### Serial mode (fallback for `pending_articles < 50` or debugging)
 
@@ -443,9 +461,36 @@ python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save \
   --offset {CURRENT_OFFSET} --decisions-json '{DECISIONS_JSON}'
 ```
 
-Check the output. If `"complete": true`, stop. Otherwise, advance `CURRENT_OFFSET` by 50 and repeat.
+Check the output. If `"pass_complete": true`, stop. Otherwise, advance `CURRENT_OFFSET` by 50 and repeat.
 
 **END REPEAT**
+
+When pass 1 is complete, tell the user only that it is done and that pass 2 is starting (a safe session break point: pass 2 resumes from disk). If `complete` is already `true`, the review is single-pass: skip to **Display**.
+
+### Pass 2 (blind re-screen)
+
+Pass 2 covers every article pass 1 screened, including its excludes, in a different fixed order. Articles removed by the date pre-filter are not included.
+
+**Always use fresh cold-start sub-agents, even for a handful of articles.** This conversation has seen the pass 1 decisions, so it must never screen pass 2 itself; the serial mode above is for pass 1 only.
+
+1. Probe: `--prepare --pass 2 --batch-size 1 --batch-offset 0`. If `auto_resume_offset > 0`, tell the user how many pass 2 decisions are already saved.
+2. Compute `N = min(5, max(1, ceil(pending_articles / 200)))` and prepare the N slices in parallel:
+   ```bash
+   python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare --pass 2 --slice-of N --slice-index 0
+   # ... up through --slice-index (N-1)
+   ```
+3. Spawn N **new** `Agent` calls in a single message, with the same prompt contents as pass 1 Step 4 (never continue a pass 1 agent). Add: "Work only from this prompt. Do not read any files or run any tools." Do **not** tell the agents that a previous pass exists, and do not pass on any decision, rationale, count or impression from it.
+4. Merge and validate against `slice_indices` as in pass 1 Step 5; re-run only a failed slice, with a new agent.
+5. Save once:
+   ```bash
+   python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save --pass 2 \
+     --offset 0 --decisions-json '{MERGED_DECISIONS_JSON}'
+   ```
+   Output should report `"complete": true`. If not, repeat from item 1 for the articles still pending. `ignored_indices` lists decisions that were not applied (unknown index, or an article pass 1 never screened).
+
+The script reconciles the passes; do not adjudicate disagreements yourself. Same decision in both → that decision. Any disagreement → `borderline`.
+
+### Display
 
 When `complete: true`, display the final summary:
 
@@ -459,6 +504,24 @@ When `complete: true`, display the final summary:
 > | **Total screened** | {total_articles} |
 >
 > **Exclusion reasons:** {by_reason as bullet list}
+
+If `agreement` is present (two-pass review), also show:
+
+> **Agreement between passes:** {agreement.double_screened} double-screened, {agreement.disagreements} disagreements, {agreement.percent_agreement}% agreement, Cohen's kappa {agreement.kappa, or "undefined (every record in one category)" if null}
+>
+> | Pass 1 ↓ / Pass 2 → | Include | Exclude | Borderline |
+> |---|---|---|---|
+> | Include | {agreement.table.include.include} | {agreement.table.include.exclude} | {agreement.table.include.borderline} |
+> | Exclude | {agreement.table.exclude.include} | {agreement.table.exclude.exclude} | {agreement.table.exclude.borderline} |
+> | Borderline | {agreement.table.borderline.include} | {agreement.table.borderline.exclude} | {agreement.table.borderline.borderline} |
+>
+> **Disagreements (all sent to full-text review):**
+>
+> | Article | Pass 1 | Pass 2 |
+> |---|---|---|
+> | {title} | {pass1}: {pass1_rationale} | {pass2}: {pass2_rationale} |
+
+Show every row of `disagreement_list`. Agreement measures consistency between two runs of the same LLM family, not accuracy: both can make the same mistake.
 
 If borderlines > 0:
 > "**{borderline} articles are borderline** and require full-text review before a final decision. These are included in the retrieval list. You will review them after obtaining PDFs."
@@ -475,7 +538,7 @@ Pause here. Wait for user confirmation before proceeding to Stage 8.5.
 ## Stage 8.5: Citation Chasing
 
 Inform the user:
-> "I'll run CrossRef + Semantic Scholar citation chasing on the abstract-screening includes and borderlines, then screen any new candidates with parallel sub-agents."
+> "I'll run CrossRef + Semantic Scholar citation chasing on the abstract-screening includes and borderlines, then screen any new candidates once with parallel sub-agents (citation-chased candidates get a single screening pass)."
 
 ### Step 1 — Build the candidate set
 
@@ -1164,7 +1227,7 @@ Read the JSON output.
 If `no_new_articles: true`:
 > "No new articles found beyond previously-screened set. Proceeding to synthesis."
 
-If `no_new_articles: false`, screen the `articles` candidates using the same batching pattern as Stage 8. Use `pico`, `inclusion_criteria`, `exclusion_criteria`, and `screening_task` from the output. For each article:
+If `no_new_articles: false`, screen the `articles` candidates once (iteration candidates get a single screening pass), using the same batching pattern as Stage 8 pass 1. Use `pico`, `inclusion_criteria`, `exclusion_criteria`, and `screening_task` from the output. For each article:
 ```json
 {"decisions": [{"article_index": N, "decision": "include|exclude|borderline", "reason": "1-2 sentences", "reason_category": "..."|null}]}
 ```
@@ -1473,7 +1536,7 @@ The agent assumes it is run from the `lit-review-agent/` project root (where `sr
 
 **After every stage completes, pause and ask:** "Stage N complete. Would you like to continue to Stage N+1, or save your progress and resume in a new session?"
 
-- **Stage 8 (Abstract Screening):** Parallel mode (default) is one orchestration turn — no mid-stage context risk. The serial fallback runs only when `pending_articles < 50`, so a single batch covers it. No periodic warning needed.
+- **Stage 8 (Abstract Screening):** Each pass is one orchestration turn, and the break between passes is a safe place to end the session. The serial fallback (pass 1 only) runs only when `pending_articles < 50`, so a single batch covers it. No periodic warning needed.
 - **Stage 8.5 (Citation Chasing):** Parallel mode is one orchestration turn. The serial fallback runs only when `total_candidates < 50`. No periodic warning needed.
 - **Stage 11 (Data Extraction):** Parallel mode is one orchestration turn. The serial fallback runs only when `total_articles < 50`, so a single batch covers it. No periodic warning needed.
 - **Stage 13 (Quality Appraisal):** Parallel mode is one orchestration turn. The serial fallback runs only when `total_articles < 50`, so a single batch covers it. No periodic warning needed.

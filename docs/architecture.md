@@ -68,7 +68,7 @@ reviews take about 4–6 sessions: some users work through two adjacent sessions
 └─────────────────────────────────────────────────────────────────────┘
 ┌─────────────────────────────────────────────────────────────────────┐
 │ SESSION 3                                                           │
-│  Stage 8: Abstract Screening — dual-pass LLM, batched               │
+│  Stage 8: Abstract Screening — two LLM passes, second blind         │
 │           (PRISMA: screened)                                        │
 │  Stage 8.5: Citation Chasing — backward + forward (API calls)       │
 │             → new includes appended to screened set                 │
@@ -162,7 +162,7 @@ Each skill is a standalone Python module with defined inputs, defined outputs, a
 | 5 | `multi_source_retriever.py` | Queries, sources, year range | Raw article list; `search_log.md` with hit counts | Automated |
 | 6 | `aggregator.py` | Raw lists | Normalized list with source tags | Automated |
 | 7 | `deduplicator.py` | Normalized list | Deduplicated list; dedup report | Automated |
-| 8 | `abstract_screener.py` | Deduped list, PICO(S), criteria | Screened lists (include/exclude/borderline) + rationale | LLM-coupled (batched ×50, parallel slices) |
+| 8 | `abstract_screener.py` | Deduped list, PICO(S), criteria | Screened lists (include/exclude/borderline) + rationale from each pass; inter-pass agreement | LLM-coupled (batched ×50, parallel slices) |
 | 8.5 | `citation_chaser.py` | Abstract-screened includes | New candidates (backward refs + forward citations); includes appended to screened set | LLM-coupled (screening only) |
 | 9 | `retrieval_list_generator.py` | Include+borderline list (database + citation-chased) | `retrieval_list.csv` (DOI, PMID, journal, OA URL) | Automated |
 | 9.5 | `pdf_downloader.py` | `retrieval_list.csv` | `pdfs/*.pdf`; `retrieval_list.csv` updated with `pdf_status`; `library_request.csv` | Automated |
@@ -180,14 +180,24 @@ Each skill is a standalone Python module with defined inputs, defined outputs, a
 ## 6. Token Efficiency Design
 
 ### Abstract Screening (Highest-Volume LLM Step)
-`screening_mode` is a stored label only: `/lit-review` sets `thorough`, `/lit-review-quick` sets `fast`. No code changes batching or the number of passes based on it. `config/settings.yaml` is reference only and is not loaded by any code; effective defaults are constants in `src/` (e.g. `multi_source_retriever.py`, `models/review.py`).
+`screening_mode` is a stored label only: `/lit-review` sets `thorough`, `/lit-review-quick` sets `fast`. No code changes batching or the number of passes based on it.
+
+The number of passes is `screening_passes` in `state.json`: `/lit-review` sets 2, `/lit-review-quick` sets 1, and state files without the field load as 1. With 2:
+
+- `--pass 2` refuses to run until pass 1 is complete, then re-screens every article pass 1 screened by LLM (date-prefiltered articles are left out), in a fixed hash order so batch neighbours differ. Its output contains no pass 1 decisions, rationales or counts.
+- When pass 2 is complete, `abstract_screener.py` reconciles in code: same decision → keep it; any disagreement → `borderline` with `screening_disagreement=true`. Each pass's decision, rationale and reason category stay in the `screening_pass1*` / `screening_pass2*` fields.
+- Only then are status and PRISMA counts finalized, and `screening_agreement` (double-screened, disagreements, percent agreement, Cohen's kappa, 3×3 table) saved. Generated reports read that field, so they describe what happened rather than what was planned.
+
+The second pass roughly doubles Stage 8 tokens.
+
+`config/settings.yaml` is reference only and is not loaded by any code; effective defaults are constants in `src/` (e.g. `multi_source_retriever.py`, `models/review.py`).
 
 Screening output is structured JSON, not prose, to minimize output tokens.
 
 ### Batched LLM Stages
 Three stages process articles in batches of 50 (`BATCH_SIZE_DEFAULT = 50` in `abstract_screener.py`, `data_extractor.py`, `quality_appraiser.py`). The skill fans batches out to parallel sub-agent slices (`--batch-size 50`), falling back to a serial single-batch run when fewer than 50 articles are pending:
 
-- **Stage 8** (abstract screening): parallel slices of 50; one orchestration turn, so no periodic Session Health check
+- **Stage 8** (abstract screening): two passes of parallel slices (pass 2 always in fresh sub-agents); one orchestration turn per pass, so no periodic Session Health check
 - **Stage 11** (data extraction): parallel slices of 50; serial fallback below 50 articles
 - **Stage 13** (quality appraisal): parallel slices of 50; serial fallback below 50 articles
 
@@ -211,6 +221,8 @@ _Abbreviated example; see `src/models/review.py` for the full schema._
   "review_id": "chf-readmission-2026-04",
   "review_type": "systematic",
   "screening_mode": "thorough",
+  "screening_passes": 2,
+  "screening_agreement": {"double_screened": 480, "disagreements": 31, "percent_agreement": 93.5, "kappa": 0.78, "table": {}},
   "status": "abstract_screening",
   "pico": {
     "P": "Hospitalized adult patients with CHF",
@@ -345,7 +357,7 @@ Following Considine et al. (2017): `evidence_classifier` flags papers that use s
 
 - **Protocol locking:** protocol generated and locked before any search begins; prevents post-hoc research question drift
 - **PROSPERO check:** agent searches PROSPERO for existing registered reviews on the same question before generating a new protocol (to avoid duplicate work)
-- **Dual-pass screening:** two independent LLM passes; disagreements flagged and logged; disagreement rate tracked
+- **Two-pass abstract screening (`/lit-review`):** two LLM passes, the second blind to the first; disagreements flagged, logged and sent to full text; percent agreement and Cohen's kappa recorded. Both passes use the same LLM family, so errors are correlated and this does not equal the two independent human reviewers of Considine et al. Citation-chased, iteration, update and quick-path records are screened once
 - **Citation chasing:** backward (references in included papers via CrossRef) + forward (papers citing included papers via Semantic Scholar/OpenAlex) — run at Stage 8.5 after abstract screening; new includes appended to screened set before single library retrieval; documented in PRISMA 2020 two-stream flow
 - **PRISMA 2020 tracking:** counters updated at each stage; exclusion reasons logged for each excluded article
 - **Full-text-only synthesis (PRISMA-compliant default):** the main `by_outcome` narrative, `evidence_map`, `quantitative_scaffold`, and executive summary are built **only** from articles that cleared full-text eligibility (Stage 10) and were quality-appraised (Stage 13). Abstract-only articles are excluded from the appraised evidence base by default. An **opt-in abstract supplement** (Stage 16 Step 1) renders unappraised, abstract-cleared articles in a clearly-labeled appendix outside the main narrative; it never folds into `evidence_map` or any inline citation in the appraised synthesis.

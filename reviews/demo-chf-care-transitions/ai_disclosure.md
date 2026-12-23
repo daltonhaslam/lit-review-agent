@@ -17,8 +17,11 @@ A human reviewer approved the review at each of its checkpoints: PICO formulatio
 post-retrieval review, library retrieval, final included-set approval, and the iteration decision,
 plus a final review of the executive summary and output package.
 
-**Limitations:** screening and extraction decisions were made by a single AI reviewer per pass, not
-independently adjudicated by a second human reviewer; full-text assessment for articles without an
+**Protocol deviation:** the protocol planned dual-pass abstract screening, but this review was
+screened in a single LLM pass. It predates the tool's second screening pass.
+
+**Limitations:** screening and extraction decisions were made by a single AI reviewer, not
+checked by a second pass or a human reviewer; full-text assessment for articles without an
 available PDF relied on abstract-level text only. As with any AI-assisted output, findings,
 citations, and extracted data should be independently verified before use in any clinical,
 academic, or administrative decision.

@@ -36,7 +36,7 @@ from src.integrations.sources import display_names
 from src.models.article import Article
 from src.models.review import Review, ReviewStatus
 from src.skills._base import die, parse_save_input, prepare_output
-from src.skills.abstract_screener import BATCH_SIZE_DEFAULT as SCREEN_BATCH
+from src.skills.abstract_screener import BATCH_SIZE_DEFAULT as SCREEN_BATCH, DATE_OUT_OF_RANGE
 from src.skills.data_extractor import BATCH_SIZE_DEFAULT as EXTRACT_BATCH
 from src.skills.data_extractor import _write_evidence_table
 from src.skills.quality_appraiser import BATCH_SIZE_DEFAULT as APPRAISE_BATCH
@@ -60,6 +60,7 @@ _EXECUTIVE_SUMMARY_TASK = (
     "Write in clear, precise clinical language. Avoid jargon without definition. "
     "Structure: Background → PICO → Methods summary → Key findings by outcome → "
     "Evidence quality → Gaps → Clinical/operational implications → Conclusion. "
+    "In the methods summary, describe screening only as stated in search_summary.screening_method. "
     "Use author-year inline citations exactly as provided (e.g., Smith 2022). "
     "Length: 600–1200 words. Produce only the markdown document — no preamble, no commentary."
 )
@@ -67,6 +68,49 @@ _EXECUTIVE_SUMMARY_TASK = (
 
 def _today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _screening_method(review: Review) -> str:
+    """How abstracts were screened in this review, from what state records as having happened."""
+    p = review.prisma_counts
+    agreement = review.screening_agreement
+    if agreement is None:
+        text = (
+            "Database-search records were screened in a single LLM pass; there was no second "
+            "independent screening."
+        )
+        if review.screening_passes == 2:
+            text += " A second pass was planned but not completed."
+    elif agreement.double_screened == 0:
+        text = "Two LLM passes were planned, but no records needed LLM screening."
+    else:
+        kappa = (
+            f"Cohen's kappa {agreement.kappa}" if agreement.kappa is not None
+            else "Cohen's kappa undefined (both passes put every record in the same category)"
+        )
+        text = (
+            "Database-search records were screened in two separate LLM passes; the second was not "
+            f"shown the first's decisions. {agreement.double_screened} records were screened "
+            f"twice, with {agreement.disagreements} disagreements "
+            f"({agreement.percent_agreement}% agreement, {kappa}). Every disagreement was treated "
+            "as borderline and sent to full-text review; a record was excluded only when both "
+            "passes excluded it. Both passes used the same LLM family, so their errors may be "
+            "correlated; this does not equal two independent human reviewers."
+        )
+    date_excluded = p.excluded_screening.get(DATE_OUT_OF_RANGE, 0)
+    if date_excluded:
+        text += (
+            f" {date_excluded} records outside the protocol date range were excluded by rule, "
+            "without LLM screening."
+        )
+    if p.citation_chasing_screened:
+        text += (
+            f" The {p.citation_chasing_screened} candidates from citation searching were screened "
+            "in one LLM pass."
+        )
+    if review.iterations:
+        text += " Any records found by iteration or update searches were screened in one LLM pass."
+    return text
 
 
 def _write_prisma_flow(review: Review, output_path: Path, articles: list[Article]) -> None:
@@ -111,6 +155,7 @@ def _write_prisma_flow(review: Review, output_path: Path, articles: list[Article
         "## Screening (Stream 1)",
         "",
         f"- Records screened (title/abstract): **{p.screened}**",
+        f"- Screening method: {_screening_method(review)}",
         f"- Records excluded at screening: **{sum(excluded_screening.values())}**",
     ]
 
@@ -297,7 +342,7 @@ def _write_ai_disclosure(review: Review, review_dir: Path) -> None:
         "- Stage 10: Full-text eligibility assessment",
         f"- Stage 11: Data extraction (batched, {EXTRACT_BATCH} articles per batch)",
         f"- Stage 13: Quality appraisal (batched, {APPRAISE_BATCH} articles per batch)",
-        "- Stage 8.5: Citation chasing — candidate screening",
+        "- Stage 8.5: Citation chasing — candidate screening (one pass)",
         "- Stage 15: Gap analysis",
         "- Stage 16: Evidence synthesis and executive summary",
         "",
@@ -311,6 +356,10 @@ def _write_ai_disclosure(review: Review, review_dir: Path) -> None:
         "- Stage 12: Enrichment (Semantic Scholar / OpenAlex — citation counts, TLDRs, OA status)",
         "- Stage 14: Evidence level classification (rule-based NHMRC I–IV)",
         "",
+        "## Abstract Screening Method",
+        "",
+        _screening_method(review),
+        "",
         "## Human Review Points",
         "",
         "- Checkpoint 1: PICO approval",
@@ -323,8 +372,9 @@ def _write_ai_disclosure(review: Review, review_dir: Path) -> None:
         "",
         "## Limitations",
         "",
-        "- Screening decisions made by a single AI reviewer; "
-        "borderline cases are escalated to human review at Checkpoint 5 (full-text stage)",
+        "- Screening decisions were made by AI, not by human reviewers (see Abstract Screening "
+        "Method); borderline cases go to full-text assessment, and a human approves the included "
+        "set at Checkpoint 5",
         "- Full-text assessment limited to articles with PDF available; "
         "articles without PDF are assessed on abstract only",
         "- Effect size extraction relies on abstract-level data for articles without PDF",
@@ -502,6 +552,7 @@ def prepare(review_dir: Path) -> None:
             "databases": display_names(review.sources_searched),
             "identified": prisma.identified,
             "screened": prisma.screened,
+            "screening_method": _screening_method(review),
             "eligibility": prisma.eligibility,
             "included": prisma.included,
             "citation_chasing_added": prisma.citation_chasing_added,

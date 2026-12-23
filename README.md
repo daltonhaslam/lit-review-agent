@@ -1,6 +1,6 @@
 # Lit Review Agent
 
-Academic-physician-grade systematic literature review tool, built as a set of [Claude Code](https://claude.com/claude-code) skills. Given a research question, it runs the full workflow of a professional systematic review — PICO formulation, multi-database search, PRISMA-grade dual-pass screening, citation chasing, quality appraisal, and structured synthesis — and produces an executive summary, evidence table, and Zotero-importable citations suitable for C-suite presentations and quality committee reports. It runs entirely inside your Claude Code subscription; no Anthropic API key is required (the Python backend is a pure data layer that talks to free literature APIs, never the model).
+Academic-physician-grade systematic literature review tool, built as a set of [Claude Code](https://claude.com/claude-code) skills. Given a research question, it runs the full workflow of a professional systematic review — PICO formulation, multi-database search, PRISMA-tracked double abstract screening, citation chasing, quality appraisal, and structured synthesis — and produces an executive summary, evidence table, and Zotero-importable citations suitable for C-suite presentations and quality committee reports. It runs entirely inside your Claude Code subscription; no Anthropic API key is required (the Python backend is a pure data layer that talks to free literature APIs, never the model).
 
 ---
 
@@ -8,7 +8,7 @@ Academic-physician-grade systematic literature review tool, built as a set of [C
 
 - **PICO(S) formulation** via a structured "Fundamental Four" interview, locked into a PROSPERO-style protocol before search begins
 - **Multi-source retrieval** across PubMed, OpenAlex, and Semantic Scholar (Europe PMC optional), with CrossRef for DOI resolution and reference lists, and with a full MeSH + free-text query audit trail
-- **PRISMA 2020-compliant pipeline**: deduplication, dual-pass abstract screening, backward/forward citation chasing, full-text eligibility assessment, and a generated PRISMA flow diagram
+- **PRISMA 2020-compliant pipeline**: deduplication, two-pass abstract screening (see [How screening works](#how-screening-works)), backward/forward citation chasing, full-text eligibility assessment, and a generated PRISMA flow diagram
 - **Automated open-access PDF retrieval** (Unpaywall, PubMed Central, Europe PMC, OpenAlex, CrossRef) with a guided manual step for the rest — no paywall bypass
 - **Study-type-aware quality appraisal**: AMSTAR-2, Cochrane RoB 2, STROBE, COREQ, SANRA, or an Expert Opinion rubric, chosen automatically per article
 - **NHMRC evidence-level classification** (I–IV) and structured gap analysis with an iterate-or-proceed decision point
@@ -90,13 +90,23 @@ There is no automated paywall-bypass or institutional-proxy integration in this 
 The full `/lit-review` skill runs a 16-stage pipeline (with sub-stages 8.5, 9.5, and 9.6) through **6 human checkpoints**, each a safe point to pause and resume in a later session:
 
 1. **Question formulation** — review type classification, PICO(S) formulation (Checkpoint 1: approve PICO), protocol generation (Checkpoint 2: approve + lock protocol), query construction
-2. **Retrieval & screening** — multi-source retrieval, aggregation, deduplication (Checkpoint 3: review PRISMA identified count), dual-pass abstract screening, citation chasing
+2. **Retrieval & screening** — multi-source retrieval, aggregation, deduplication (Checkpoint 3: review PRISMA identified count), two-pass abstract screening, citation chasing
 3. **PDF acquisition** — automated open-access download, then optional manual browser retrieval (Checkpoint 4: library retrieval break for anything still missing)
 4. **Full text & extraction** — full-text eligibility assessment, structured data extraction into `evidence_table.csv` (Checkpoint 5: approve included set)
 5. **Quality & classification** — citation-metadata enrichment, per-study quality appraisal, NHMRC evidence-level classification, gap analysis (Checkpoint 6: iterate or proceed)
 6. **Synthesis & output** — narrative synthesis and generation of the full output package (executive summary, evidence table, PRISMA flow diagram, gap analysis, citation files)
 
 Every stage writes its output to `reviews/{review-slug}/` immediately, and `state.json` is the authoritative record of where a review stands — nothing depends on conversation history surviving between sessions.
+
+---
+
+## How Screening Works
+
+`/lit-review` screens every abstract twice. The second pass uses fresh sub-agents that see the same criteria but none of the first pass's decisions, and gets the articles in a different order. The two are then reconciled in code: matching decisions stand, and any disagreement sends the article to full-text review, so an article is excluded only when both passes exclude it. The review records the number of disagreements, percent agreement, and Cohen's kappa, and the generated reports quote them.
+
+**What this is not:** two passes by the same LLM family make correlated errors, so they do not equal two independent human reviewers, and high agreement does not show the decisions are right. For a publishable systematic review, have people screen too.
+
+`/lit-review-quick` screens once by design. Citation-chased articles and articles found by an iteration or `/lit-review-update` are also screened once. The generated `ai_disclosure.md` and `prisma_flow.md` state what happened in that particular review.
 
 ---
 

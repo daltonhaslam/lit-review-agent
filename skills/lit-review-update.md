@@ -164,7 +164,8 @@ EOF
 ```
 
 **(b)** If `no_new_articles: false`, screen the `articles` candidates against the returned `pico`,
-`inclusion_criteria`, `exclusion_criteria`, and `screening_task` (same batching as Stage 8), producing:
+`inclusion_criteria`, `exclusion_criteria`, and `screening_task` (same batching as Stage 8 pass 1). Updates screen new articles in a **single pass**, even when the
+original review used two; tell the user this. The generated reports state it. Produce:
 ```json
 {"decisions": [{"article_index": N, "decision": "include|exclude|borderline", "reason": "1-2 sentences", "reason_category": "..."|null}]}
 ```

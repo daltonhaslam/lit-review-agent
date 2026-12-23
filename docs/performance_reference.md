@@ -12,7 +12,7 @@ Typical API call counts, LLM token usage, and session durations for a systematic
 |---|---|---|---|---|
 | Phase 1: Question Formulation | 3–5 | ~3,000 | ~2,000 | 5–10 min |
 | Phase 2: Retrieval | 0 | — | — | 2–5 min |
-| Phase 3: Screening (thorough) | ~30 | ~200,000 | ~20,000 | 10–20 min |
+| Phase 3: Screening (two passes) | 6 sub-agents (3 per pass) | ~350,000 | ~16,000 | 10–20 min |
 | Phase 4: Enrichment + Quality | ~25 | ~60,000 | ~15,000 | 10–20 min |
 | Phase 5: Synthesis + Output | 2–3 | ~30,000 | ~8,000 | 5–10 min |
 | Phase 6 Iteration (per loop) | ~10 | ~40,000 | ~8,000 | 5–10 min |
@@ -49,23 +49,19 @@ No LLM calls. All API.
 
 ### Phase 3: Screening
 
-Assumes 500 articles, thorough mode (dual-pass Sonnet 4.6, batches of 20 in the historical estimate; the pipeline now uses batches of 50 in parallel slices, so batch counts below would be roughly 10 per pass).
+Assumes 500 articles, `/lit-review` with two passes (Sonnet 4.6, batches of 20 in the historical estimate; the pipeline now uses parallel slices of up to 200, so 3 sub-agents per pass).
 
 | Pass | Model | Batches | Input tokens/batch | Total input | Total output |
 |---|---|---|---|---|---|
 | Pass 1 | Sonnet 4.6 | 25 | ~7,000 | ~175,000 | ~8,000 |
 | Pass 2 | Sonnet 4.6 | 25 | ~7,000 | ~175,000 | ~8,000 |
-| Borderline re-screen (est. 10%) | Sonnet 4.6 | 3 | ~7,000 | ~21,000 | ~2,400 |
 
-**Total Phase 3 (thorough):** ~371,000 input tokens, ~18,400 output tokens
-**Prompt caching benefit:** System prompt (~1,500 tokens) cached per batch. At 25 batches × 2 passes, saves ~75,000 input tokens (≈20% cost reduction).
+**Total Phase 3 (two passes):** ~350,000 input tokens, ~16,000 output tokens. Disagreements are reconciled in code, at no token cost, but each one adds a full-text assessment at Stage 10.
+**Prompt caching benefit:** System prompt (~1,500 tokens) cached per batch. At 25 batches × 2 passes, saves ~75,000 input tokens (≈15% cost reduction).
 
-**Fast mode** (Haiku pass 1 + Sonnet borderlines only):
-- Haiku pass 1: ~175,000 input tokens (much cheaper per token)
-- Sonnet borderlines only: ~21,000 input tokens
-- Recommended for scoping reviews or when speed matters more than dual-pass rigor.
+**Quick path** (`/lit-review-quick`): one pass, ~175,000 input tokens for the same 500 articles. For scoping reviews, or when speed matters more than a second screening pass.
 
-**Wall time (thorough):** 8–18 min (parallel batch gather within each pass)
+**Wall time (two passes):** 8–18 min (parallel batch gather within each pass)
 
 ### Phase 4: Enrichment + Quality
 
@@ -126,7 +122,7 @@ Assumes 2–3 suggested queries, returning ~100 new candidate articles, with ~5 
 
 **Full review cost estimate (500 articles → 20 included, thorough screening, no iteration):**
 - Phase 1 (Haiku + Sonnet): ~$0.15
-- Phase 3 screening (Sonnet thorough): ~$1.40 (cache reduces by ~20% → ~$1.10)
+- Phase 3 screening (Sonnet thorough): ~$1.30 (cache reduces by ~15% → ~$1.10)
 - Phase 4 (Sonnet + Haiku): ~$0.25
 - Phase 5 synthesis (Opus): ~$0.75
 - **Total estimate: ~$2.25–$2.75 per full systematic review**
