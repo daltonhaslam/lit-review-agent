@@ -46,18 +46,20 @@ from src.integrations.pubmed_client import PubMedClient
 from src.integrations.semantic_scholar_client import SemanticScholarClient
 from src.models.article import Article, ScreeningDecision
 from src.models.review import ReviewStatus
-from src.skills._base import die, parse_save_input, prepare_output, slice_bounds, validate_slice_spec
+from src.skills._base import CITATION_CANDIDATES_FILE as _CANDIDATES_FILE
+from src.skills._base import (
+    UNTRUSTED_ABSTRACTS, die, parse_save_input, prepare_output, slice_bounds, validate_slice_spec,
+)
 from src.skills._keywords import _STOP_WORDS, _SYNONYM_FAMILIES, _extract_terms
 from src.skills.abstract_screener import _build_pico_context
 from src.skills.deduplicator import _normalize_doi
 
 ABSTRACT_MAX_CHARS = 1500
-_CANDIDATES_FILE = "_citation_candidates.json"
-
 _SCREENING_TASK = (
     "These articles were found through citation chasing (backward reference lists + forward citing papers). "
     "Screen each against the PICO criteria and inclusion/exclusion criteria in `pico_context`. "
     "For each article decide: include, exclude, or borderline.\n\n"
+    + UNTRUSTED_ABSTRACTS +
     "Respond with ONLY valid JSON:\n"
     '{"decisions": [{"index": N, "decision": "include|exclude|borderline", "rationale": "1 sentence"}]}'
 )

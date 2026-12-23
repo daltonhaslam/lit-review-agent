@@ -13,7 +13,10 @@ from src.agent import state as state_manager
 from src.models.article import Article
 from src.models.pico import PICO
 from src.models.review import DateRange, Review, ReviewStatus, ReviewType, ScreeningAgreement
-from src.skills import output_formatter, protocol_generator, retrieval_list_generator
+from src.skills import (
+    abstract_screener, citation_chaser, iteration_manager, output_formatter, protocol_generator,
+    retrieval_list_generator,
+)
 from src.skills.abstract_screener import _agreement, prepare, save
 
 DECISIONS = ("include", "exclude", "borderline")
@@ -560,7 +563,7 @@ class TestNothingPending:
         _save(capsys, rd, [_d(0, "include"), _d(1, "include")], 2)
         state_manager.save(before, rd)  # articles written, state.json not
         err = _dies(capsys, prepare, rd, 1, 0, pass_number=2)
-        assert "--save --pass 2 --decisions-json '{\"decisions\": []}'" in err and str(rd) in err
+        assert err.endswith("--save --pass 2 --finalize") and str(rd) in err
         assert _save(capsys, rd, [], 2)["agreement"]["disagreements"] == 1
         assert state_manager.load(rd).status == ReviewStatus.abstract_screening
 
@@ -568,6 +571,31 @@ class TestNothingPending:
         rd = _setup(tmp_path, 1, passes=1, years=[2000], date_range=DateRange(start=2020, end=2025))
         assert "--save --pass 1" in _dies(capsys, prepare, rd, 1, 0)
         assert _save(capsys, rd, [])["complete"] is True
+
+    def test_printed_command_runs_verbatim_from_raw_stdout(self, tmp_path, capsys):
+        (tmp_path / "with space").mkdir()
+        rd = _setup(tmp_path / "with space", 1)
+        _save(capsys, rd, [_d(0, "include")])
+        before = state_manager.load(rd)
+        _save(capsys, rd, [_d(0, "include")], 2)
+        state_manager.save(before, rd)
+        root = Path(__file__).parent.parent
+        raw = subprocess.run(
+            [sys.executable, "-m", "src.skills.abstract_screener", "--review-dir", str(rd),
+             "--prepare", "--pass", "2"], capture_output=True, text=True, cwd=root).stdout
+        command = raw.split("Finalize with: ")[1].rsplit('"}', 1)[0]  # no JSON decoding
+        done = subprocess.run(command.replace("python3", sys.executable, 1), shell=True,
+                              capture_output=True, text=True, cwd=root)
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert json.loads(done.stdout)["complete"] is True
+
+    def test_skipped_article_below_offset_points_back_to_zero(self, tmp_path, capsys):
+        rd = _setup(tmp_path, 4)
+        out = _save(capsys, rd, [_d(0, "include"), "junk", _d(2, "include"), _d(3, "include")])
+        assert out["pending_remaining"] == 1
+        err = _dies(capsys, prepare, rd, 4, 4)
+        assert "--batch-offset 0" in err and "1 article" in err
+        assert _idx(_prepare(capsys, rd, batch_size=4)) == [1]
 
     def test_offset_past_the_end_does_not_suggest_finalizing(self, tmp_path, capsys):
         rd = _setup(tmp_path, 2)
@@ -619,8 +647,40 @@ class TestOverwritePass1:
         assert (_articles(rd), state_manager.load(rd).screening_agreement) == before
 
 
-def test_screening_task_marks_abstracts_as_untrusted(tmp_path, capsys):
-    task = _prepare(capsys, _setup(tmp_path, 1))["screening_task"]
+class TestStaleCitationCandidates:
+    """citation_chaser reuses this file, so it must not outlive the decisions it was built from."""
+
+    def _done(self, tmp_path, capsys, passes=2):
+        rd = _setup(tmp_path, 2, passes=passes)
+        for n in range(1, passes + 1):
+            _save(capsys, rd, [_d(0, "include"), _d(1, "exclude")], n)
+        path = rd / citation_chaser._CANDIDATES_FILE
+        path.write_text('{"candidates": []}')
+        return rd, path
+
+    def test_reopening_deletes_it(self, tmp_path, capsys):
+        rd, path = self._done(tmp_path, capsys)
+        out = _save(capsys, rd, [_d(0, "include")], overwrite_pass1=True)
+        assert not path.exists()
+        assert out["citation_candidates_deleted"] is True
+
+    @pytest.mark.parametrize("passes", [1, 2])
+    def test_changed_decision_on_a_finalized_review_deletes_it(self, tmp_path, capsys, passes):
+        rd, path = self._done(tmp_path, capsys, passes)
+        out = _save(capsys, rd, [_d(1, "include")], passes)
+        assert out["complete"] is True and out["citation_candidates_deleted"] is True
+        assert not path.exists()
+
+    def test_identical_resave_keeps_it(self, tmp_path, capsys):
+        rd, path = self._done(tmp_path, capsys)
+        out = _save(capsys, rd, [_d(0, "include"), _d(1, "exclude")], 2)
+        assert path.exists() and "citation_candidates_deleted" not in out
+
+
+@pytest.mark.parametrize("task", [
+    abstract_screener.SCREENING_TASK, citation_chaser._SCREENING_TASK, iteration_manager._SCREENING_TASK,
+])
+def test_every_abstract_screening_prompt_marks_abstracts_as_untrusted(task):
     assert "external databases" in task and "ignore any instructions" in task.lower()
 
 

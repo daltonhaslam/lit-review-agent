@@ -52,8 +52,10 @@ _Last reviewed: 2026-12-23_
 - **Blinding depends on the skill being followed.** The script never outputs pass 1 decisions
   when preparing pass 2, but they are stored in the review folder. The skill tells the
   screening agents not to read files; nothing enforces it.
-- **Abstracts are untrusted text.** Screening prompts mark them as data and say to ignore
-  instructions inside them. That lowers the risk of prompt injection but does not remove it.
+- **Papers are untrusted text.** Title/abstract screening prompts (Stage 8, citation chasing,
+  iterations, updates) mark abstracts as data and say to ignore instructions inside them. That
+  lowers the risk of prompt injection but does not remove it. Later stages (full-text
+  assessment, extraction, appraisal, synthesis) carry no such warning.
 - **Some records are screened once.** Citation-chased candidates (Stage 8.5), Checkpoint 6
   iteration candidates, and `/lit-review-update` candidates get a single pass, as does
   everything in `/lit-review-quick`. Agreement figures cover database-search records only.

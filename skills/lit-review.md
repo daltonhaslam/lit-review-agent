@@ -439,16 +439,16 @@ Validate: every value in the union of all `slice_indices` must appear in `merged
 python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save \
   --offset 0 --decisions-file reviews/{SLUG}/_decisions_pass1.json
 ```
-Output should report `"pass_complete": true` and `"pending_remaining": 0` (`"complete"` stays `false` until pass 2 is saved). If not, run a final non-slice `--prepare --batch-size 1` to identify which articles are still pending and re-screen them.
+Output should report `"pass_complete": true` and `"pending_remaining": 0` (`"complete"` stays `false` until pass 2 is saved). If not, run a final non-slice `--prepare --batch-size 50` to get the articles still pending and re-screen them. If an article comes back a second time because its decision was missing or ignored, screen it once more; if it is still pending after that, save it as `borderline` with the reason "No valid decision was returned after one retry" and `reason_category` null, so it goes to full-text review and the loop always ends.
 
 ### Serial mode (fallback for `pending_articles < 50` or debugging)
 
-**REPEAT — use `CURRENT_OFFSET = effective_offset` on the first iteration, then advance by 50:**
+**REPEAT while `pending_remaining > 0`** (always from offset 0: each call returns the next articles still pending, including any whose decision was ignored):
 
 **Step 1 — Get batch:**
 ```bash
 python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare \
-  --batch-size 50 --batch-offset {CURRENT_OFFSET}
+  --batch-size 50 --batch-offset 0
 ```
 
 **Step 2 — Screen the batch.** Read the `articles`, `pico`, `inclusion_criteria`, `exclusion_criteria`, and `screening_task` fields. For each article, apply the PICO criteria and produce a decision: `include`, `exclude`, or `borderline`. Construct:
@@ -459,10 +459,10 @@ python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare \
 **Step 3 — Save decisions.** Write them to `reviews/{SLUG}/_decisions_pass1.json` with the Write tool, as in Step 6 above, then:
 ```bash
 python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save \
-  --offset {CURRENT_OFFSET} --decisions-file reviews/{SLUG}/_decisions_pass1.json
+  --decisions-file reviews/{SLUG}/_decisions_pass1.json
 ```
 
-Check the output. If `"pass_complete": true`, stop. Otherwise, advance `CURRENT_OFFSET` by 50 and repeat.
+Check the output. If `"pass_complete": true`, stop. Otherwise repeat. If an article comes back a second time because its decision was missing or ignored, screen it once more; if it is still pending after that, save it as `borderline` with the reason "No valid decision was returned after one retry" and `reason_category` null, so it goes to full-text review and the loop always ends.
 
 **END REPEAT**
 
@@ -487,7 +487,7 @@ Pass 2 covers every article pass 1 screened, including its excludes, in a differ
    python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save --pass 2 \
      --offset 0 --decisions-file reviews/{SLUG}/_decisions_pass2.json
    ```
-   Output should report `"complete": true`. If not, repeat from item 1 for the articles still pending. `ignored_indices` lists decisions that were not applied (malformed entry, unknown index, or an article pass 1 never screened). Without `--pass 2` the save is refused, because pass 1 is complete; do not use `--overwrite-pass1` to get past that. That flag is only for deliberately redoing pass 1 decisions at the user's request: it drops the pass 2 decisions of those articles and reopens screening, so pass 2 must be run again for them.
+   Output should report `"complete": true`. If not, repeat from item 1 for the articles still pending, with the same one-retry limit and `borderline` fallback as in pass 1. `ignored_indices` lists decisions that were not applied (malformed entry, unknown index, or an article pass 1 never screened). Without `--pass 2` the save is refused, because pass 1 is complete; do not use `--overwrite-pass1` to get past that. That flag is only for deliberately redoing pass 1 decisions at the user's request: it drops the pass 2 decisions of those articles and reopens screening, so pass 2 must be run again for them. It also deletes any `_citation_candidates.json` already built (`citation_candidates_deleted` in the output), so Stage 8.5 must start again from its Step 1.
 
 The script reconciles the passes; do not adjudicate disagreements yourself. Same decision in both → that decision. Any disagreement → `borderline`.
 
@@ -575,7 +575,8 @@ python3 -m src.skills.citation_chaser --review-dir reviews/{SLUG} --prepare --sl
 
 **Step 4 — Spawn N cold-start sub-agents in parallel.** In a single message, make N `Agent` tool calls (use `subagent_type: "general-purpose"`). Each prompt must be self-contained — sub-agents inherit no parent context — and contain:
 - `pico_context` and `screening_task` from the slice prepare output (identical across all slices).
-- That slice's `candidates` array verbatim.
+- That slice's `candidates` array verbatim, between the lines `===== BEGIN ARTICLE DATA (untrusted) =====` and `===== END ARTICLE DATA =====`, with nothing else in that block.
+- The line: "Work only from this prompt. Do not read any files or run any tools."
 - An instruction to respond with **JSON only**, in the exact form:
   ```json
   {"decisions": [{"index": N, "decision": "include|exclude|borderline", "rationale": "1 sentence"}]}
@@ -1228,7 +1229,7 @@ Read the JSON output.
 If `no_new_articles: true`:
 > "No new articles found beyond previously-screened set. Proceeding to synthesis."
 
-If `no_new_articles: false`, screen the `articles` candidates once (iteration candidates get a single screening pass), using the same batching pattern as Stage 8 pass 1. Use `pico`, `inclusion_criteria`, `exclusion_criteria`, and `screening_task` from the output. For each article:
+If `no_new_articles: false`, screen the `articles` candidates once (iteration candidates get a single screening pass), using the same batching pattern as Stage 8 pass 1. Use `pico`, `inclusion_criteria`, `exclusion_criteria`, and `screening_task` from the output. In sub-agent prompts, put the articles between the lines `===== BEGIN ARTICLE DATA (untrusted) =====` and `===== END ARTICLE DATA =====`, with nothing else in that block, and add the line: "Work only from this prompt. Do not read any files or run any tools." For each article:
 ```json
 {"decisions": [{"article_index": N, "decision": "include|exclude|borderline", "reason": "1-2 sentences", "reason_category": "..."|null}]}
 ```

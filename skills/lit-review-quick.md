@@ -128,12 +128,12 @@ python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare \
   --batch-size 20 --batch-offset 0
 ```
 
-**REPEAT — advance `CURRENT_OFFSET` by 20 each iteration, starting at 0:**
+**REPEAT while `pending_remaining > 0`** (always from offset 0: each call returns the next articles still pending, including any whose decision was ignored):
 
 **Step 1** (skip on first iteration): Get next batch:
 ```bash
 python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare \
-  --batch-size 20 --batch-offset {CURRENT_OFFSET}
+  --batch-size 20 --batch-offset 0
 ```
 
 **Step 2** — Screen the batch. For a scoping review, apply the PICO criteria but use a liberal threshold — include borderline articles. Construct:
@@ -144,10 +144,10 @@ python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare \
 **Step 3** — Save. Write the JSON to `reviews/{SLUG}/_decisions_pass1.json` with the **Write tool** (if the file is left over from an earlier session, Read it first so Write can replace it), then pass the path. Never paste the JSON into a shell command: reasons are free text, and an apostrophe would break the quoting or run part of it as shell code.
 ```bash
 python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save \
-  --offset {CURRENT_OFFSET} --decisions-file reviews/{SLUG}/_decisions_pass1.json
+  --decisions-file reviews/{SLUG}/_decisions_pass1.json
 ```
 
-If `"complete": true`, stop. If a `--prepare` exits with "Finalize with: ...", run that exact command and stop.
+If `"complete": true`, stop. Otherwise repeat. If an article comes back a second time because its decision was missing or ignored, screen it once more; if it is still pending after that, save it as `borderline` with the reason "No valid decision was returned after one retry" and `reason_category` null, so it is kept and the loop always ends. If a `--prepare` exits with "Finalize with: ...", run that exact command and stop.
 
 **END REPEAT**
 

@@ -32,7 +32,7 @@ from src.integrations.config import APIConfig, load_api_config
 from src.integrations.pubmed_client import PubMedClient
 from src.models.article import Article, ScreeningDecision
 from src.models.review import Review, ReviewStatus
-from src.skills._base import die, parse_save_input, prepare_output
+from src.skills._base import UNTRUSTED_ABSTRACTS, die, parse_save_input, prepare_output
 from src.skills.deduplicator import _normalize_doi
 
 _CANDIDATES_FILE = "_iteration_candidates.json"
@@ -41,6 +41,7 @@ _SCREENING_TASK = (
     "These articles were retrieved from gap-filling queries for an existing systematic review. "
     "Screen each against the PICO criteria and inclusion/exclusion criteria provided. "
     "For each article decide: include, exclude, or borderline.\n\n"
+    + UNTRUSTED_ABSTRACTS +
     "For exclude decisions, set reason_category to one of: wrong_population, wrong_intervention, "
     "wrong_comparator, wrong_outcome, wrong_study_design, not_original_research, other.\n"
     "For include/borderline decisions, set reason_category to null.\n\n"
