@@ -24,7 +24,7 @@ Never paste such text into a command, an `echo`, or a heredoc. An apostrophe wou
 
 Each file works for **one** command: the script renames it to `<name>.used` as it reads it, even if the command then fails. So Write the file again before every run, including a retry or the next batch. If a command says "Write it first", do that; never rename a `.used` file back. If Write refuses because a file is left over from an interrupted run, Read it and Write again.
 
-`{SLUG}` goes on the command line, so it must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`: letters, digits, `.`, `_` and `-`, starting with a letter or digit (so never `.` or `..`). Check any slug the user types.
+`{SLUG}` goes on the command line, so it must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`: letters, digits, `.`, `_` and `-`, starting with a letter or digit (so never `.` or `..`). Check every slug, typed or scanned.
 
 ---
 
