@@ -18,7 +18,7 @@ Input:  review_dir (reads synthesis.json + state; status must be synthesized)
 Output: all 9 artifacts; status=complete
 CLI:
   python -m src.skills.output_formatter --review-dir reviews/{slug} --prepare
-  python -m src.skills.output_formatter --review-dir reviews/{slug} --save --input-json '{...}'
+  python -m src.skills.output_formatter --review-dir reviews/{slug} --save --input-file PATH
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from src.agent import state as state_manager
 from src.integrations.sources import display_names
 from src.models.article import Article
 from src.models.review import Review, ReviewStatus
-from src.skills._base import die, parse_save_input, prepare_output
+from src.skills._base import add_text_option, die, parse_save_input, prepare_output
 from src.skills.abstract_screener import BATCH_SIZE_DEFAULT as SCREEN_BATCH
 from src.skills.abstract_screener import DATE_OUT_OF_RANGE, planned_screening_passes
 from src.skills.data_extractor import BATCH_SIZE_DEFAULT as EXTRACT_BATCH
@@ -644,15 +644,15 @@ if __name__ == "__main__":
     parser.add_argument("--review-dir", required=True, metavar="DIR")
     parser.add_argument("--prepare", dest="mode_prepare", action="store_true")
     parser.add_argument("--save", dest="mode_save", action="store_true")
-    parser.add_argument("--input-json", default="")
+    add_text_option(parser, "--input-json", default="")
     parser.add_argument("--runlog", action="store_true",
                         help="Write/replace the review's RUNLOG [COMPLETE] block (opt-in closeout).")
     parser.add_argument("--runlog-path", default="",
                         help="RUNLOG path (default: repo-root RUNLOG.md).")
-    parser.add_argument("--runlog-issues", default="none",
-                        help="Issues-filed line for the RUNLOG entry.")
-    parser.add_argument("--runlog-notes", default="",
-                        help="Notes line for the RUNLOG entry.")
+    add_text_option(parser, "--runlog-issues", default="none",
+                    help="Issues-filed line for the RUNLOG entry.")
+    add_text_option(parser, "--runlog-notes", default="",
+                    help="Notes line for the RUNLOG entry.")
     args = parser.parse_args()
 
     review_dir = Path(args.review_dir)

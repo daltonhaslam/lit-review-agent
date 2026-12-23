@@ -4,7 +4,7 @@ Subscription-based version: no Anthropic API calls.
 --prepare: formats question + review_type + Fundamental Four answers as JSON for Claude.
 --save:    accepts Claude's PICO JSON, validates, writes to state.
 
-Input:  --review-dir DIR (reads raw_question + review_type from state), --answers-json JSON
+Input:  --review-dir DIR (reads raw_question + review_type from state), --answers-file PATH
 Output: JSON to stdout
 Side effect (--save): writes PICO to state.json; sets status = pico_formulated
 """
@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src.agent import state as state_manager
 from src.models.pico import PICO, FundamentalFour
 from src.models.review import ReviewStatus
-from src.skills._base import die, parse_save_input, prepare_output
+from src.skills._base import add_text_option, die, parse_save_input, prepare_output
 
 PICO_TASK = (
     "Build a rigorous PICO(S) framework grounded in the Fundamental Four answers. "
@@ -98,31 +98,32 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--prepare", action="store_true", help="Format context JSON for Claude")
     mode.add_argument("--save", action="store_true", help="Save Claude's PICO to state")
-    parser.add_argument(
+    add_text_option(
+        parser,
         "--answers-json",
         metavar="JSON",
         help='Fundamental Four answers JSON (required with --prepare): '
              '{"what_we_know": "...", "what_we_dont_know": "...", '
              '"what_we_should_know": "...", "why_we_should_know": "..."}',
     )
-    parser.add_argument("--input-json", metavar="JSON", help="Claude's PICO output JSON (required with --save)")
+    add_text_option(parser, "--input-json", metavar="JSON", help="Claude's PICO output JSON (required with --save)")
     args = parser.parse_args()
 
     review_dir = Path(args.review_dir)
 
     if args.prepare:
         if not args.answers_json:
-            die("--answers-json is required with --prepare")
+            die("--answers-file (or --answers-json) is required with --prepare")
         try:
             answers = json.loads(args.answers_json)
             prepare(answers, review_dir)
         except json.JSONDecodeError as exc:
-            die(f"Invalid --answers-json: {exc}")
+            die(f"Invalid answers JSON: {exc}")
         except Exception as exc:
             die(str(exc))
     else:
         if not args.input_json:
-            die("--input-json is required with --save")
+            die("--input-file (or --input-json) is required with --save")
         try:
             data = parse_save_input(args.input_json)
             save(data, review_dir)

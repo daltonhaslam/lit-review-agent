@@ -7,7 +7,7 @@ Input:  review_dir (reads articles_included.json; status must be gap_analyzed)
 Output: synthesis.json; status=synthesized
 CLI:
   python -m src.skills.synthesizer --review-dir reviews/{slug} --prepare
-  python -m src.skills.synthesizer --review-dir reviews/{slug} --save --input-json '{...}'
+  python -m src.skills.synthesizer --review-dir reviews/{slug} --save --input-file PATH
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src.agent import state as state_manager
 from src.models.article import Article, EvidenceLevel, ExtractionSource, ScreeningDecision
 from src.models.review import ReviewStatus
-from src.skills._base import die, parse_save_input, prepare_output
+from src.skills._base import add_text_option, die, parse_save_input, prepare_output
 from src.skills.iteration_manager import _fingerprint
 
 _SYNTHESIS_TASK_BASE = (
@@ -327,7 +327,7 @@ if __name__ == "__main__":
     parser.add_argument("--save", dest="mode_save", action="store_true")
     parser.add_argument("--count-abstract-only", dest="mode_count", action="store_true",
                         help="Print {abstract_only_candidate_count: N} and exit; cheap probe for Stage 16 opt-in.")
-    parser.add_argument("--input-json", default="")
+    add_text_option(parser, "--input-json", default="")
     parser.add_argument("--include-abstract-supplement", dest="include_abstract_supplement", action="store_true")
     args = parser.parse_args()
 

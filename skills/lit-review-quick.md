@@ -13,6 +13,19 @@ Rapid evidence scan for scoping reviews and landscape assessments. Skips full-te
 
 ---
 
+## Passing Text to Scripts
+
+Text from a person, a model or a paper (questions, answers, decisions, reasons, summaries, notes) reaches a script **only through a file**, never through the shell:
+
+1. Use the **Write tool** to put it in the file the step names, `reviews/{SLUG}/_input_*`. It is JSON unless the name ends in `.txt`. Every step has its own file name; use exactly that one.
+2. Run the step's command, which passes only the path.
+
+Never paste such text into a command, an `echo`, or a heredoc. An apostrophe would break it, and hostile text in a paper could run as code. If Write refuses because the file is left over from an earlier run, Read it and Write again. Do not run the command until Write has succeeded, or it would save the old contents.
+
+`{SLUG}` goes on the command line, so it may contain only letters, digits, `-`, `_` and `.`. Check any slug the user types.
+
+---
+
 ## On Activation
 
 **Always start here:**
@@ -27,6 +40,8 @@ Present in-progress reviews (if any); offer to resume or start new. If starting 
 
 ## Quick Initialization
 
+Generate a slug (`{2-3 topic keywords}-{YYYY-MM}`), write `{"raw_question": "<the question, exactly as asked>"}` to `reviews/{SLUG}/_input_new_review.json` (Write creates the directory), then run:
+
 ```bash
 python3 - <<'EOF'
 import sys, json
@@ -36,9 +51,10 @@ from src.agent import state as sm
 from src.models.review import Review, ReviewType, ScreeningMode
 
 review_dir = Path("reviews/{SLUG}")
+question = json.loads((review_dir / "_input_new_review.json").read_text(encoding="utf-8"))["raw_question"]
 review = Review(
     review_id="{SLUG}",
-    raw_question="{QUESTION}",
+    raw_question=question,
     review_type=ReviewType.scoping,
     screening_mode=ScreeningMode.fast,
     screening_passes=1,  # deliberately single-pass
@@ -63,15 +79,17 @@ Ask three questions (not four — skip Fundamental Four):
 
 Then format context for Claude (`--prepare`), build the PICO, and save it (`--save`) — the
 two-call pattern; a bare invocation exits with "one of the arguments --prepare --save is required":
+Write `{"what_we_know": "", "what_we_dont_know": "<question>", "what_we_should_know": "<question>", "why_we_should_know": "rapid landscape"}` to `reviews/{SLUG}/_input_answers.json`, then run:
 ```bash
 python3 -m src.skills.pico_refiner \
   --review-dir reviews/{SLUG} \
-  --answers-json '{"what_we_know": "", "what_we_dont_know": "{QUESTION}", "what_we_should_know": "{QUESTION}", "why_we_should_know": "rapid landscape"}' \
+  --answers-file reviews/{SLUG}/_input_answers.json \
   --prepare
 ```
 Read the JSON output and build the full PICO(S) framework, then save:
+Write the PICO JSON to `reviews/{SLUG}/_input_pico.json`, then run:
 ```bash
-python3 -m src.skills.pico_refiner --review-dir reviews/{SLUG} --save --input-json '{FULL_PICO_JSON}'
+python3 -m src.skills.pico_refiner --review-dir reviews/{SLUG} --save --input-file reviews/{SLUG}/_input_pico.json
 ```
 
 Present PICO; ask for confirmation. No protocol generation step.
@@ -89,9 +107,10 @@ Build queries (two-call `--prepare`/`--save`; a bare invocation exits with
 python3 -m src.skills.query_builder --review-dir reviews/{SLUG} --prepare
 ```
 Read the JSON output, build the per-source queries, then save:
+Write `{"pubmed_steps": [...], "openalex_query": "...", "semantic_scholar_query": "...", "europepmc_query": "..."}` to `reviews/{SLUG}/_input_queries.json`, then run:
 ```bash
 python3 -m src.skills.query_builder --review-dir reviews/{SLUG} --save \
-  --input-json '{"pubmed_steps": [...], "openalex_query": "...", "semantic_scholar_query": "...", "europepmc_query": "..."}'
+  --input-file reviews/{SLUG}/_input_queries.json
 ```
 
 Then retrieve:
@@ -141,10 +160,10 @@ python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare \
 {"decisions": [{"article_index": N, "decision": "include|exclude|borderline", "reason": "...", "reason_category": "..."|null}]}
 ```
 
-**Step 3** — Save. Write the JSON to `reviews/{SLUG}/_decisions_pass1.json` with the **Write tool** (if the file is left over from an earlier session, Read it first so Write can replace it), then pass the path. Never paste the JSON into a shell command: reasons are free text, and an apostrophe would break the quoting or run part of it as shell code.
+**Step 3** — Save. Write the decisions to `reviews/{SLUG}/_input_screening_pass1.json`, then run:
 ```bash
 python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save \
-  --decisions-file reviews/{SLUG}/_decisions_pass1.json
+  --decisions-file reviews/{SLUG}/_input_screening_pass1.json
 ```
 
 If `"complete": true`, stop. Otherwise repeat. If an article comes back a second time because its decision was missing or ignored, screen it once more; if it is still pending after that, save it as `borderline` with the reason "No valid decision was returned after one retry" and `reason_category` null, so it is kept and the loop always ends. If a `--prepare` exits with "Finalize with: ...", run that exact command and stop.
@@ -202,9 +221,10 @@ Read the `articles` array (each has `orig_idx` and `article_text`) and the `extr
 ```
 
 Save the extractions:
+Write that JSON to `reviews/{SLUG}/_input_extractions.json`, then run:
 ```bash
 python3 -m src.skills.data_extractor --review-dir reviews/{SLUG} --save \
-  --batch-size 50 --offset 0 --input-json '{EXTRACTIONS_JSON}'
+  --batch-size 50 --offset 0 --input-file reviews/{SLUG}/_input_extractions.json
 ```
 
 If `"complete": false`, advance `--batch-offset` by 50 on `--prepare` and pass the same value as `--offset` on `--save`, then repeat. Stop when `"complete": true`.
@@ -239,9 +259,10 @@ Read the `synthesis_context`, `pico_text`, and `synthesis_task` fields. Apply th
 The `synthesis_task` text returned by `--prepare` is the source of truth for this schema; if it differs from the above, follow `synthesis_task`.
 
 Save:
+Write that JSON to `reviews/{SLUG}/_input_synthesis.json`, then run:
 ```bash
 python3 -m src.skills.synthesizer --review-dir reviews/{SLUG} --save \
-  --input-json '{SYNTHESIS_JSON}'
+  --input-file reviews/{SLUG}/_input_synthesis.json
 ```
 
 ---
@@ -254,9 +275,10 @@ python3 -m src.skills.output_formatter --review-dir reviews/{SLUG} --prepare
 ```
 
 Read the prepare output. Using `review_question`, `pico_text`, `search_summary`, `key_findings`, `by_outcome`, `evidence_quality`, and `limitations`, write the executive summary in markdown following the `executive_summary_task` instructions (keep inline author-year citations). Then save — `--save` writes whatever `executive_summary` you pass to `executive_summary.md`, so an empty `{}` produces a 0-byte summary:
+Write `{"executive_summary": "<markdown>"}` to `reviews/{SLUG}/_input_summary.json`, then run:
 ```bash
 python3 -m src.skills.output_formatter --review-dir reviews/{SLUG} --save \
-  --input-json '{"executive_summary": "<markdown>"}'
+  --input-file reviews/{SLUG}/_input_summary.json
 ```
 
 Display the artifact list from the full review (Stage 16 Step 2), reporting `artifacts_written` honestly: on the quick path 8 of the 10 expected artifacts are written (`retrieval_list.csv` is a header-only stub; `ai_disclosure.md` is written). `artifacts_missing` containing `gap_analysis.md` and `protocol.md` is expected here — do not treat it as an error. `quality_report.md` is not part of the expected list. `ai_disclosure.md`'s stage list describes the full pipeline (protocol, full-text eligibility, quality appraisal, citation chasing, gap analysis), so hand-edit it to reflect the quick path. Note in the executive summary that this is a **scoping review / rapid landscape** — not a systematic review — so GRADE quality assessment was not performed.

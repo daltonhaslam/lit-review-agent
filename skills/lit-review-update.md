@@ -9,6 +9,19 @@ Update an existing **completed** systematic review with new literature published
 
 ---
 
+## Passing Text to Scripts
+
+Text from a person, a model or a paper (questions, answers, decisions, reasons, summaries, notes) reaches a script **only through a file**, never through the shell:
+
+1. Use the **Write tool** to put it in the file the step names, `reviews/{SLUG}/_input_*`. It is JSON unless the name ends in `.txt`. Every step has its own file name; use exactly that one.
+2. Run the step's command, which passes only the path.
+
+Never paste such text into a command, an `echo`, or a heredoc. An apostrophe would break it, and hostile text in a paper could run as code. If Write refuses because the file is left over from an earlier run, Read it and Write again. Do not run the command until Write has succeeded, or it would save the old contents.
+
+`{SLUG}` goes on the command line, so it may contain only letters, digits, `-`, `_` and `.`. Check any slug the user types.
+
+---
+
 ## On Activation
 
 **Always start here:**
@@ -175,8 +188,9 @@ and add the line: "Work only from this prompt. Do not read any files or run any 
 **(c)** Merge the decisions (this appends screened articles and flags new includes/borderlines as
 an iteration stream; status becomes `citation_chased` if any advance, and stays `gap_analyzed` if
 none do):
+Write that JSON to `reviews/{SLUG}/_input_iteration_decisions.json`, then run:
 ```bash
-python3 -m src.skills.iteration_manager --review-dir reviews/{SLUG} --merge --decisions-json '{"decisions": [...]}'
+python3 -m src.skills.iteration_manager --review-dir reviews/{SLUG} --merge --decisions-file reviews/{SLUG}/_input_iteration_decisions.json
 ```
 
 Display (counts come from the `--merge` output):
@@ -214,9 +228,11 @@ full-text sub-flow, then the extraction stages:
    original included set):
    ```bash
    python3 -m src.skills.fulltext_assessor --review-dir reviews/{SLUG} --prepare --iteration-only
-   # assess each returned article, then:
+   # assess each returned article.
+   # Write {"decisions": [{"orig_idx": N, "decision": "include|exclude", "rationale": "...", "study_design": "..."}]}
+   # to reviews/{SLUG}/_input_fulltext_iteration.json, then:
    python3 -m src.skills.fulltext_assessor --review-dir reviews/{SLUG} --save --iteration-only \
-     --input-json '{"decisions": [{"orig_idx": N, "decision": "include|exclude", "rationale": "...", "study_design": "..."}]}'
+     --input-file reviews/{SLUG}/_input_fulltext_iteration.json
    ```
 3. Then re-run **Stages 11–16** (data_extractor → enricher → quality_appraiser → evidence_classifier
    → gap_analyzer → synthesizer → output_formatter). Extraction is additive, so the original
@@ -228,9 +244,9 @@ full-text sub-flow, then the extraction stages:
 ```bash
 python3 -m src.skills.data_extractor --review-dir reviews/{SLUG} --prepare \
   --batch-size 50 --batch-offset 0
-# (Read articles array, apply extraction_task, build {EXTRACTIONS_JSON})
+# (Read articles array, apply extraction_task, then Write the JSON to reviews/{SLUG}/_input_extractions.json)
 python3 -m src.skills.data_extractor --review-dir reviews/{SLUG} --save \
-  --batch-size 50 --offset 0 --input-json '{EXTRACTIONS_JSON}'
+  --batch-size 50 --offset 0 --input-file reviews/{SLUG}/_input_extractions.json
 ```
 Advance by 50 until `"complete": true` (`--batch-offset N` on `--prepare`, `--offset N` on every `--save`).
 
@@ -243,9 +259,9 @@ python3 -m src.skills.enricher --review-dir reviews/{SLUG}
 ```bash
 python3 -m src.skills.quality_appraiser --review-dir reviews/{SLUG} --prepare \
   --batch-size 50 --batch-offset 0
-# (Read articles array, apply appraisal_task, build {APPRAISALS_JSON})
+# (Read articles array, apply appraisal_task, then Write the JSON to reviews/{SLUG}/_input_appraisals.json)
 python3 -m src.skills.quality_appraiser --review-dir reviews/{SLUG} --save \
-  --batch-size 50 --offset 0 --input-json '{APPRAISALS_JSON}'
+  --batch-size 50 --offset 0 --input-file reviews/{SLUG}/_input_appraisals.json
 ```
 Advance by 50 until `"complete": true` (`--batch-offset N` on `--prepare`, `--offset N` on every `--save`).
 
@@ -257,24 +273,25 @@ python3 -m src.skills.evidence_classifier --review-dir reviews/{SLUG}
 **Stage 15 (gap_analyzer):** mirror `/lit-review` Stage 15:
 ```bash
 python3 -m src.skills.gap_analyzer --review-dir reviews/{SLUG} --prepare
-# (Read article_summary, pico_text, evidence_level_distribution, study_design_distribution, recency. Apply gap_task to build {GAP_JSON})
+# (Read article_summary, pico_text, evidence_level_distribution, study_design_distribution, recency. Apply gap_task, then Write the JSON to reviews/{SLUG}/_input_gaps.json)
 python3 -m src.skills.gap_analyzer --review-dir reviews/{SLUG} --save \
-  --input-json '{GAP_JSON}'
+  --input-file reviews/{SLUG}/_input_gaps.json
 ```
 
 **Stage 16 Step 1 (synthesizer):**
 ```bash
 python3 -m src.skills.synthesizer --review-dir reviews/{SLUG} --prepare
-# (Read synthesis_context, apply synthesis_task to build {SYNTHESIS_JSON})
+# (Read synthesis_context, apply synthesis_task, then Write the JSON to reviews/{SLUG}/_input_synthesis.json)
 python3 -m src.skills.synthesizer --review-dir reviews/{SLUG} --save \
-  --input-json '{SYNTHESIS_JSON}'
+  --input-file reviews/{SLUG}/_input_synthesis.json
 ```
 
 **Stage 16 Step 2 (output_formatter):** mirror `/lit-review` Stage 16 Step 2. Run `--prepare`, write the updated executive summary following its `executive_summary_task` (preserve inline author-year citations), then save. `--save` writes `executive_summary` verbatim, so `{}` would overwrite the existing summary with an empty file:
 ```bash
 python3 -m src.skills.output_formatter --review-dir reviews/{SLUG} --prepare
+# (Draft the summary, then Write {"executive_summary": "<markdown>"} to reviews/{SLUG}/_input_summary.json)
 python3 -m src.skills.output_formatter --review-dir reviews/{SLUG} --save \
-  --input-json '{"executive_summary": "<markdown>"}'
+  --input-file reviews/{SLUG}/_input_summary.json
 ```
 Then remove the backup: `rm -f reviews/{SLUG}/gap_analysis.pre_update.json` (the normal path regenerates `gap_analysis.json` at Stage 15, so the backup is no longer needed).
 

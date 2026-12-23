@@ -14,7 +14,7 @@ Output (--merge):    articles_screened.json (appended, include+borderline flagge
                      as the primary set. --merge does NOT write articles_included.json.
 CLI:
   python -m src.skills.iteration_manager --review-dir reviews/{slug} --retrieve
-  python -m src.skills.iteration_manager --review-dir reviews/{slug} --merge --decisions-json '{"decisions": [...]}'
+  python -m src.skills.iteration_manager --review-dir reviews/{slug} --merge --decisions-file PATH
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from src.integrations.config import APIConfig, load_api_config
 from src.integrations.pubmed_client import PubMedClient
 from src.models.article import Article, ScreeningDecision
 from src.models.review import Review, ReviewStatus
-from src.skills._base import UNTRUSTED_ABSTRACTS, die, parse_save_input, prepare_output
+from src.skills._base import UNTRUSTED_ABSTRACTS, add_text_option, die, parse_save_input, prepare_output
 from src.skills.deduplicator import _normalize_doi
 
 _CANDIDATES_FILE = "_iteration_candidates.json"
@@ -300,7 +300,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--retrieve", action="store_true")
     mode.add_argument("--merge", action="store_true")
-    parser.add_argument("--decisions-json", metavar="JSON")
+    add_text_option(parser, "--decisions-json", metavar="JSON")
     args = parser.parse_args()
 
     review_dir = Path(args.review_dir)
@@ -308,5 +308,5 @@ if __name__ == "__main__":
         retrieve(review_dir)
     else:
         if not args.decisions_json:
-            die("--merge requires --decisions-json")
+            die("--merge requires --decisions-file (or --decisions-json)")
         merge(review_dir, args.decisions_json)

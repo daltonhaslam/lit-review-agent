@@ -32,7 +32,7 @@ from src.integrations.config import load_api_config
 from src.integrations.pubmed_client import PubMedClient
 from src.models.query import Query, QuerySet
 from src.models.review import ReviewStatus
-from src.skills._base import die, parse_save_input, prepare_output
+from src.skills._base import add_text_option, die, parse_save_input, prepare_output
 from src.skills._keywords import _STOP_WORDS
 from src.utils.rate_limiter import RateLimiter
 
@@ -394,7 +394,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--prepare", action="store_true", help="Run MeSH lookups and format context JSON for Claude")
     mode.add_argument("--save", action="store_true", help="Save Claude's query JSON to state")
-    parser.add_argument("--input-json", metavar="JSON", help="Claude's query output JSON (required with --save)")
+    add_text_option(parser, "--input-json", metavar="JSON", help="Claude's query output JSON (required with --save)")
     args = parser.parse_args()
 
     review_dir = Path(args.review_dir)
@@ -406,7 +406,7 @@ if __name__ == "__main__":
             die(str(exc))
     else:
         if not args.input_json:
-            die("--input-json is required with --save")
+            die("--input-file (or --input-json) is required with --save")
         try:
             data = parse_save_input(args.input_json)
             save(data, review_dir)

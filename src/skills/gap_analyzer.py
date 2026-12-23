@@ -8,7 +8,7 @@ Input:  review_dir (reads articles_included.json + state; status must be evidenc
 Output: gap_analysis.md; gap_analysis.json; state updated with status=gap_analyzed
 CLI:
   python -m src.skills.gap_analyzer --review-dir reviews/{slug} --prepare
-  python -m src.skills.gap_analyzer --review-dir reviews/{slug} --save --input-json '{"pico_gaps": [...], ...}'
+  python -m src.skills.gap_analyzer --review-dir reviews/{slug} --save --input-file PATH
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src.agent import state as state_manager
 from src.models.article import Article, EvidenceLevel
 from src.models.review import Review, ReviewStatus
-from src.skills._base import die, parse_save_input, prepare_output
+from src.skills._base import add_text_option, die, parse_save_input, prepare_output
 from src.skills.abstract_screener import _build_pico_context
 
 _CURRENT_YEAR = datetime.now(timezone.utc).year
@@ -311,7 +311,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--prepare", action="store_true")
     mode.add_argument("--save", action="store_true")
-    parser.add_argument("--input-json", metavar="JSON")
+    add_text_option(parser, "--input-json", metavar="JSON")
     args = parser.parse_args()
 
     review_dir = Path(args.review_dir)
@@ -319,5 +319,5 @@ if __name__ == "__main__":
         prepare(review_dir)
     else:
         if not args.input_json:
-            die("--save requires --input-json")
+            die("--save requires --input-file (or --input-json)")
         save(review_dir, args.input_json)

@@ -534,7 +534,7 @@ class TestDecisionsFile:
     def test_file_with_shell_metacharacters_round_trips(self, tmp_path):
         rd = _setup(tmp_path, 1, passes=1)
         reason = "Patients' data; $(touch pwned) `id` \"q\" && rm | \u2265 65"
-        f = rd / "_decisions_pass1.json"
+        f = rd / "_input_screening_pass1.json"
         f.write_text(json.dumps({"decisions": [_d(0, "include", reason=reason)]}, ensure_ascii=False),
                      encoding="utf-8")
         r = self._cli("--review-dir", rd, "--save", "--decisions-file", f)
@@ -542,7 +542,7 @@ class TestDecisionsFile:
         assert _articles(rd)[0]["screening_rationale"] == reason
 
     def test_file_and_json_are_mutually_exclusive(self, tmp_path):
-        r = self._cli("--review-dir", tmp_path, "--save", "--decisions-file", "x", "--decisions-json", "{}")
+        r = self._cli("--review-dir", tmp_path, "--save", "--decisions-json", "{}", "--decisions-file", "x")
         assert r.returncode == 2 and "not allowed with" in r.stderr
 
     @pytest.mark.parametrize("content", [None, "{not json", "[]"])

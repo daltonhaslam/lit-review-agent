@@ -8,6 +8,7 @@ This module provides the shared output formatting and input parsing helpers.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -37,7 +38,7 @@ def error_output(message: str) -> str:
 
 
 def parse_save_input(json_str: str) -> dict[str, Any]:
-    """Parse JSON string passed via --input-json (or similar flag).
+    """Parse JSON string passed via --input-json / --input-file (or a similar pair).
 
     Raises ValueError with a user-friendly message on parse failure.
     """
@@ -48,6 +49,33 @@ def parse_save_input(json_str: str) -> dict[str, Any]:
     if not isinstance(result, dict):
         raise ValueError(f"Expected a JSON object, got {type(result).__name__}")
     return result
+
+
+class _ReadTextFile(argparse.Action):
+    """Store the contents of the named file, minus trailing newlines, as the option's value."""
+
+    def __call__(self, parser, namespace, path, option_string=None):
+        try:
+            text = Path(path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            die(f"Cannot read {option_string} {path}: {exc}")
+        setattr(namespace, self.dest, text.rstrip("\n"))
+
+
+def add_text_option(parser: argparse.ArgumentParser, option: str, **kwargs):
+    """Add a JSON/text option plus a twin that reads the same value from a file.
+
+    `--input-json` gains `--input-file PATH`; `--runlog-notes` gains `--runlog-notes-file PATH`.
+    Both store to the same attribute, so callers need no other change. The skills use the file
+    form, which keeps LLM, user and paper-derived text out of the shell. Returns the mutually
+    exclusive group, for callers with further alternatives.
+    """
+    group = parser.add_mutually_exclusive_group()
+    inline = group.add_argument(option, **kwargs)
+    base = option[: -len("-json")] if option.endswith("-json") else option
+    group.add_argument(f"{base}-file", dest=inline.dest, action=_ReadTextFile, metavar="PATH",
+                       default=argparse.SUPPRESS, help=f"Read the {option} value from a UTF-8 file")
+    return group
 
 
 def die(message: str, code: int = 1) -> None:

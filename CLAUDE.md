@@ -29,7 +29,7 @@ A Claude Code skill (`/lit-review`) that performs rigorous academic literature r
 
 - **Skill file:** `skills/lit-review.md` → deployed to `~/.claude/skills/lit-review/SKILL.md` (run `make deploy`)
 - **Backend:** `src/skills/*.py` — skill modules (one per stage)
-- **Pattern:** Each LLM skill has `--prepare` (formats data for Claude) and `--save` (writes Claude's output to disk)
+- **Pattern:** Each LLM skill has `--prepare` (formats data for Claude) and `--save` (writes Claude's output to disk). Skills pass text with the `--*-file` options, never inline (`tests/test_skill_files.py` checks this)
 - **APIs:** PubMed, OpenAlex, CrossRef, Semantic Scholar, Europe PMC (no Anthropic API)
 - **State:** `reviews/{slug}/state.json` — authoritative; load at session start
 - **LLMs:** All run in the Claude Code conversation (subscription); no API key required

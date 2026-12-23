@@ -13,7 +13,7 @@ Output: articles_included.json; prisma_counts.eligibility + .included updated;
 CLI:
   python -m src.skills.fulltext_assessor --review-dir reviews/{slug} --prepare
   python -m src.skills.fulltext_assessor --review-dir reviews/{slug} --prepare --pdf-dir /path/to/pdfs
-  python -m src.skills.fulltext_assessor --review-dir reviews/{slug} --save --input-json '{"decisions": [...]}'
+  python -m src.skills.fulltext_assessor --review-dir reviews/{slug} --save --input-file PATH
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src.agent import state as state_manager
 from src.models.article import Article, ScreeningDecision
 from src.models.review import ReviewStatus
-from src.skills._base import die, iter_pdfs, parse_save_input, prepare_output, slice_bounds, validate_slice_spec
+from src.skills._base import add_text_option, die, iter_pdfs, parse_save_input, prepare_output, slice_bounds, validate_slice_spec
 from src.skills._study_design import assign_study_design
 from src.skills.abstract_screener import _build_pico_context
 from src.utils.filename_utils import _normalize_doi_for_filename
@@ -487,7 +487,7 @@ if __name__ == "__main__":
     parser.add_argument("--iteration-only", action="store_true",
                         help="Scoped Checkpoint-5 re-run: assess only new iteration includes and "
                              "APPEND survivors to articles_included.json (never re-assess the primary set).")
-    parser.add_argument("--input-json", default=None, metavar="JSON")
+    add_text_option(parser, "--input-json", default=None, metavar="JSON")
     args = parser.parse_args()
 
     review_dir = Path(args.review_dir)
@@ -505,5 +505,5 @@ if __name__ == "__main__":
         persist_pdf_text(review_dir, pdf_dir)
     else:
         if args.input_json is None:
-            die("--input-json is required with --save.")
+            die("--input-file (or --input-json) is required with --save.")
         save(review_dir, args.input_json, iteration_only=args.iteration_only)

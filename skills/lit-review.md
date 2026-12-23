@@ -9,6 +9,19 @@ Academic-physician-grade systematic literature review assistant. Covers all 16 s
 
 ---
 
+## Passing Text to Scripts
+
+Text from a person, a model or a paper (questions, answers, decisions, reasons, summaries, notes) reaches a script **only through a file**, never through the shell:
+
+1. Use the **Write tool** to put it in the file the step names, `reviews/{SLUG}/_input_*`. It is JSON unless the name ends in `.txt`. Every step has its own file name; use exactly that one.
+2. Run the step's command, which passes only the path.
+
+Never paste such text into a command, an `echo`, or a heredoc. An apostrophe would break it, and hostile text in a paper could run as code. If Write refuses because the file is left over from an earlier run, Read it and Write again. Do not run the command until Write has succeeded, or it would save the old contents.
+
+`{SLUG}` goes on the command line, so it may contain only letters, digits, `-`, `_` and `.`. Check any slug the user types.
+
+---
+
 ## On Activation
 
 **Always start here — do not skip this step:**
@@ -34,7 +47,7 @@ Then proceed to New Review Initialization.
 When starting a new review:
 1. Ask for the research question (if not already provided).
 2. Generate a slug: `{2-3 topic keywords}-{YYYY-MM}` (e.g., `icu-mobility-los-2026-04`). Use today's date.
-3. Create the review directory and initialize state:
+3. Write `{"raw_question": "<the question, exactly as asked>"}` to `reviews/{SLUG}/_input_new_review.json` (Write creates the directory), then initialize state:
 
 ```bash
 python3 - <<'EOF'
@@ -45,9 +58,10 @@ from src.agent import state as sm
 from src.models.review import Review, ScreeningMode
 
 review_dir = Path("reviews/{SLUG}")
+question = json.loads((review_dir / "_input_new_review.json").read_text(encoding="utf-8"))["raw_question"]
 review = Review(
     review_id="{SLUG}",
-    raw_question="{QUESTION}",
+    raw_question=question,
     screening_mode=ScreeningMode.thorough,
     screening_passes=2,
 )
@@ -99,8 +113,9 @@ python3 -m src.skills.review_type_classifier --review-dir reviews/{SLUG} --prepa
 ```
 
 Read the JSON output. Based on the `question` and `review_type_options` provided, classify the review type and formulate a rationale. Then save your classification:
+Write `{"review_type": "...", "rationale": "..."}` to `reviews/{SLUG}/_input_review_type.json`, then run:
 ```bash
-python3 -m src.skills.review_type_classifier --review-dir reviews/{SLUG} --save --input-json '{"review_type": "{TYPE}", "rationale": "{RATIONALE}"}'
+python3 -m src.skills.review_type_classifier --review-dir reviews/{SLUG} --save --input-file reviews/{SLUG}/_input_review_type.json
 ```
 
 Present the result to the user:
@@ -110,8 +125,9 @@ Present the result to the user:
 > Does this review type fit your intent, or would you prefer a different approach?"
 
 If the user wants a different type, re-run `--save` with the corrected type:
+Write the corrected JSON to `reviews/{SLUG}/_input_review_type.json`, then run:
 ```bash
-python3 -m src.skills.review_type_classifier --review-dir reviews/{SLUG} --save --input-json '{"review_type": "{CORRECTED_TYPE}", "rationale": "{RATIONALE}"}'
+python3 -m src.skills.review_type_classifier --review-dir reviews/{SLUG} --save --input-file reviews/{SLUG}/_input_review_type.json
 ```
 
 `review_type` must be one of `narrative`, `scoping`, `systematic`, `umbrella`, `realist`, `critical`. An invalid value is silently coerced to `narrative`, so check `review_type` in the `--save` output matches what you intended.
@@ -137,22 +153,24 @@ Ask the four Fundamental Four questions **one at a time** and collect all four a
 *(Wait for user response.)*
 
 After all four answers are collected, format context for Claude:
+Write the four answers as JSON to `reviews/{SLUG}/_input_answers.json`, then run:
 ```bash
 python3 -m src.skills.pico_refiner \
   --review-dir reviews/{SLUG} \
-  --answers-json '{JSON_ESCAPED_ANSWERS}' \
+  --answers-file reviews/{SLUG}/_input_answers.json \
   --prepare
 ```
 
-The `--answers-json` value must be a valid JSON string with keys:
+The answers JSON must have the keys:
 `what_we_know`, `what_we_dont_know`, `what_we_should_know`, `why_we_should_know`
 
 Read the JSON output. Based on the question, review type, and Fundamental Four answers, build the full PICO(S) framework — be specific and PICO-derived. Then save:
+Write the PICO JSON to `reviews/{SLUG}/_input_pico.json`, then run:
 ```bash
-python3 -m src.skills.pico_refiner --review-dir reviews/{SLUG} --save --input-json '{FULL_PICO_JSON}'
+python3 -m src.skills.pico_refiner --review-dir reviews/{SLUG} --save --input-file reviews/{SLUG}/_input_pico.json
 ```
 
-The `--input-json` value must be JSON with keys: `pico` (object with P, I, C, O list, S), `inclusion_criteria` (list), `exclusion_criteria` (list), `fundamental_four` (object with four keys).
+The PICO JSON must have the keys: `pico` (object with P, I, C, O list, S), `inclusion_criteria` (list), `exclusion_criteria` (list), `fundamental_four` (object with four keys).
 
 Proceed to Checkpoint 1.
 
@@ -215,8 +233,9 @@ Read the JSON output. Using the PICO, review metadata, and `protocol_structure` 
 If the user requests changes: the protocol is still a draft (nothing saved), so revise the text, re-show it, and ask again. If they want PICO changes, re-run pico_refiner first, then re-run `protocol_generator --prepare`. Never run `--save` before approval.
 
 After approval, save (this locks the protocol):
+Write `{"protocol_text": "<full markdown protocol>"}` to `reviews/{SLUG}/_input_protocol.json`, then run:
 ```bash
-python3 -m src.skills.protocol_generator --review-dir reviews/{SLUG} --save --input-json '{"protocol_text": "{FULL_MARKDOWN_PROTOCOL}"}'
+python3 -m src.skills.protocol_generator --review-dir reviews/{SLUG} --save --input-file reviews/{SLUG}/_input_protocol.json
 ```
 
 If `--save` was run before approval and the user wants changes, the only recovery is manually clearing `protocol_locked_at` in `state.json` (and resetting status) — tell the user before doing so.
@@ -246,8 +265,9 @@ Read the JSON output. The `pubmed_steps_from_mesh` field contains the stepwise P
 - **`semantic_scholar_query`**: natural-language phrase ONLY — no AND/OR/NOT, no parentheses, no field tags; write it as a short phrase a human would type into a search bar (e.g., `"pediatric observation hospitalization children hospital trend"`)
 
 Refine `pubmed_steps` only if needed. `pubmed_steps` is required and must be non-empty — a list of `{"step": "#N", "query": "...", "rationale": "..."}` objects (`step` and `query` are mandatory; an empty list saves no PubMed query and Stage 5 will then refuse to run). Then save:
+Write `{"pubmed_steps": [...], "openalex_query": "...", "semantic_scholar_query": "...", "europepmc_query": "..."}` to `reviews/{SLUG}/_input_queries.json`, then run:
 ```bash
-python3 -m src.skills.query_builder --review-dir reviews/{SLUG} --save --input-json '{"pubmed_steps": [...], "openalex_query": "...", "semantic_scholar_query": "...", "europepmc_query": "..."}'
+python3 -m src.skills.query_builder --review-dir reviews/{SLUG} --save --input-file reviews/{SLUG}/_input_queries.json
 ```
 
 Present the PubMed stepwise query history to the user in a readable format:
@@ -434,10 +454,10 @@ for slice_result in slice_results:
 ```
 Validate: every value in the union of all `slice_indices` must appear in `merged` exactly once. If a sub-agent returned malformed JSON or missing indices, re-run that single slice (only that slice) before saving.
 
-**Step 6 — Save once.** Write the JSON to `reviews/{SLUG}/_decisions_pass1.json` with the **Write tool** (as `{"decisions": [...]}`; if the file is left over from an earlier attempt, Read it first so Write can replace it), then pass the path. Never paste the JSON into a shell command: reasons are free text, and an apostrophe would break the quoting or run part of it as shell code.
+**Step 6 — Save once.** Write `{"decisions": [...]}` with the merged list to `reviews/{SLUG}/_input_screening_pass1.json`, then run:
 ```bash
 python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save \
-  --offset 0 --decisions-file reviews/{SLUG}/_decisions_pass1.json
+  --offset 0 --decisions-file reviews/{SLUG}/_input_screening_pass1.json
 ```
 Output should report `"pass_complete": true` and `"pending_remaining": 0` (`"complete"` stays `false` until pass 2 is saved). If not, run a final non-slice `--prepare --batch-size 50` to get the articles still pending and re-screen them. If an article comes back a second time because its decision was missing or ignored, screen it once more; if it is still pending after that, save it as `borderline` with the reason "No valid decision was returned after one retry" and `reason_category` null, so it goes to full-text review and the loop always ends.
 
@@ -456,10 +476,10 @@ python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --prepare \
 {"decisions": [{"article_index": N, "decision": "include|exclude|borderline", "reason": "1-2 sentences", "reason_category": "..."|null}]}
 ```
 
-**Step 3 — Save decisions.** Write them to `reviews/{SLUG}/_decisions_pass1.json` with the Write tool, as in Step 6 above, then:
+**Step 3 — Save decisions.** Write them to `reviews/{SLUG}/_input_screening_pass1.json`, then run:
 ```bash
 python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save \
-  --decisions-file reviews/{SLUG}/_decisions_pass1.json
+  --decisions-file reviews/{SLUG}/_input_screening_pass1.json
 ```
 
 Check the output. If `"pass_complete": true`, stop. Otherwise repeat. If an article comes back a second time because its decision was missing or ignored, screen it once more; if it is still pending after that, save it as `borderline` with the reason "No valid decision was returned after one retry" and `reason_category` null, so it goes to full-text review and the loop always ends.
@@ -482,10 +502,10 @@ Pass 2 covers every article pass 1 screened, including its excludes, in a differ
    ```
 3. Spawn N **new** `Agent` calls in a single message, with the same prompt contents as pass 1 Step 4 (never continue a pass 1 agent). Do **not** tell the agents that a previous pass exists, and do not pass on any decision, rationale, count or impression from it.
 4. Merge and validate against `slice_indices` as in pass 1 Step 5; re-run only a failed slice, with a new agent.
-5. Save once. Write the merged JSON to `reviews/{SLUG}/_decisions_pass2.json` with the Write tool, as in pass 1 Step 6, then:
+5. Save once. Write the merged JSON to `reviews/{SLUG}/_input_screening_pass2.json`, then run:
    ```bash
    python3 -m src.skills.abstract_screener --review-dir reviews/{SLUG} --save --pass 2 \
-     --offset 0 --decisions-file reviews/{SLUG}/_decisions_pass2.json
+     --offset 0 --decisions-file reviews/{SLUG}/_input_screening_pass2.json
    ```
    Output should report `"complete": true`. If not, repeat from item 1 for the articles still pending, with the same one-retry limit and `borderline` fallback as in pass 1. `ignored_indices` lists decisions that were not applied (malformed entry, unknown index, or an article pass 1 never screened). Without `--pass 2` the save is refused, because pass 1 is complete; do not use `--overwrite-pass1` to get past that. That flag is only for deliberately redoing pass 1 decisions at the user's request: it drops the pass 2 decisions of those articles and reopens screening, so pass 2 must be run again for them. It also deletes any `_citation_candidates.json` already built (`citation_candidates_deleted` in the output), so Stage 8.5 must start again from its Step 1.
 
@@ -591,8 +611,9 @@ for slice_result in slice_results:
 Validate: every value in the union of all `slice_indices` must appear in `merged` exactly once. If a sub-agent returned malformed JSON or missing indices, re-run that single slice (only that slice) before saving.
 
 **Step 6 — Save once.**
+Write `{"decisions": [...]}` with the merged list to `reviews/{SLUG}/_input_citation_decisions.json`, then run:
 ```bash
-python3 -m src.skills.citation_chaser --review-dir reviews/{SLUG} --save --input-json '{MERGED_DECISIONS_JSON}'
+python3 -m src.skills.citation_chaser --review-dir reviews/{SLUG} --save --input-file reviews/{SLUG}/_input_citation_decisions.json
 ```
 
 ### Serial mode (fallback for `total_candidates < 50`)
@@ -603,8 +624,9 @@ Screen the candidates in `candidates` against `pico_context` using the `screenin
 ```
 
 Then save:
+Write that JSON to `reviews/{SLUG}/_input_citation_decisions.json`, then run:
 ```bash
-python3 -m src.skills.citation_chaser --review-dir reviews/{SLUG} --save --input-json '{"decisions": [...]}'
+python3 -m src.skills.citation_chaser --review-dir reviews/{SLUG} --save --input-file reviews/{SLUG}/_input_citation_decisions.json
 ```
 
 Display:
@@ -705,17 +727,41 @@ Run reconcile first so any files dropped in `pdfs/` since Stage 9.5 are visible:
 python3 -m src.skills.pdf_downloader --review-dir reviews/{SLUG} --reconcile-disk
 ```
 
-Then build the URL list. For each row in `library_request.csv` whose `pdf_status` (in `retrieval_list.csv`) is still not `downloaded`:
-- Prefer `https://doi.org/{doi}` when `doi` is non-empty.
-- Fall back to `https://pubmed.ncbi.nlm.nih.gov/{pmid}` when only `pmid` is present.
-- Skip and list separately as "no URL available" when both are blank.
+Then build the URL list from the rows of `library_request.csv` that are still not `downloaded` in `retrieval_list.csv`. DOIs come from external databases, so the script percent-encodes them and writes them to a file; never copy them into a command yourself. It uses the DOI page, or the PubMed page when there is no DOI:
+```bash
+python3 - <<'EOF'
+import csv, json, sys; sys.path.insert(0, ".")
+from pathlib import Path
+from urllib.parse import quote
+from src.skills.deduplicator import _normalize_doi
+
+rd = Path("reviews/{SLUG}")
+def rows(name):
+    with (rd / name).open(encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+def ids(row):
+    return _normalize_doi(row.get("doi")), (row.get("pmid") or "").strip()
+
+done = {ids(r) for r in rows("retrieval_list.csv") if r.get("pdf_status") == "downloaded"}
+urls, no_url = [], []
+for r in rows("library_request.csv"):
+    doi, pmid = ids(r)
+    if not doi and not pmid:
+        no_url.append(r.get("title"))
+    elif (doi, pmid) not in done:
+        urls.append("https://doi.org/" + quote(doi) if doi else "https://pubmed.ncbi.nlm.nih.gov/" + quote(pmid))
+(rd / "_input_article_urls.txt").write_text("".join(u + "\n" for u in urls), encoding="utf-8")
+print(json.dumps({"n_urls": len(urls), "no_url_available": no_url}))
+EOF
+```
+`N` is `n_urls`. If it is 0, skip to **Checkpoint 4**. List any `no_url_available` titles for the user.
 
 ### Step 3 — Open article pages in Chrome
 
 These URLs are the articles' canonical DOI/PubMed pages — opening them does not bypass any paywall or access control. Each tab lets the user download the PDF only if their own login/subscription/library access already grants it.
 
 ```bash
-open -a "Google Chrome" "URL1" "URL2" "URL3" ... "URLN"
+tr '\n' '\0' < reviews/{SLUG}/_input_article_urls.txt | xargs -0 open -a "Google Chrome"
 ```
 
 If `N > 100`, warn the user first:
@@ -820,7 +866,7 @@ Read `total_eligible`. Choose mode:
 - **`total_eligible >= 50`** → Parallel mode (default).
 - **`total_eligible < 50`** → Serial mode (single prepare/save).
 
-Add `--pdf-dir /path/to/pdfs` to any invocation if PDFs are stored outside the default location.
+Add `--pdf-dir /path/to/pdfs` to any invocation if PDFs are stored outside the default location. Only do so if the path contains nothing but letters, digits, `/`, `-`, `_` and `.`; otherwise ask the user to copy the PDFs into `reviews/{SLUG}/pdfs/`.
 
 ### Step 2 — (Parallel mode) Compute slice cardinality
 
@@ -852,8 +898,9 @@ In a single message, make N `Agent` tool calls (use `subagent_type: "general-pur
 
 Concatenate all sub-agent `decisions` arrays into a single merged list. Then save once:
 
+Write `{"decisions": [...]}` with the merged list to `reviews/{SLUG}/_input_fulltext_decisions.json`, then run:
 ```bash
-python3 -m src.skills.fulltext_assessor --review-dir reviews/{SLUG} --save --input-json '{"decisions": [MERGED_DECISIONS]}'
+python3 -m src.skills.fulltext_assessor --review-dir reviews/{SLUG} --save --input-file reviews/{SLUG}/_input_fulltext_decisions.json
 ```
 
 ### Serial mode (fallback for `total_eligible < 50` or debugging)
@@ -864,8 +911,9 @@ Read the prepare output's `articles` array and `assessment_task`. Assess every a
 {"decisions": [{"orig_idx": N, "decision": "include|exclude", "rationale": "specific criterion cited", "study_design": "e.g. RCT"}]}
 ```
 
+Write that JSON to `reviews/{SLUG}/_input_fulltext_decisions.json`, then run:
 ```bash
-python3 -m src.skills.fulltext_assessor --review-dir reviews/{SLUG} --save --input-json '{"decisions": [...]}'
+python3 -m src.skills.fulltext_assessor --review-dir reviews/{SLUG} --save --input-file reviews/{SLUG}/_input_fulltext_decisions.json
 ```
 
 ### Display
@@ -972,9 +1020,10 @@ for slice_result in slice_results:
 Validate: every value in the union of all `slice_indices` must appear in `merged` exactly once. If a sub-agent returned malformed JSON or missing indices, re-run that single slice (only that slice) before saving.
 
 **Step 6 — Save once.**
+Write `{"extractions": [...]}` with the merged list to `reviews/{SLUG}/_input_extractions.json`, then run:
 ```bash
 python3 -m src.skills.data_extractor --review-dir reviews/{SLUG} --save \
-  --offset 0 --input-json '{MERGED_EXTRACTIONS_JSON}'
+  --offset 0 --input-file reviews/{SLUG}/_input_extractions.json
 ```
 Output should report `"complete": true`. Evidence table is written when complete.
 
@@ -994,9 +1043,10 @@ python3 -m src.skills.data_extractor --review-dir reviews/{SLUG} --prepare \
 ```
 
 **Step 3 — Save extractions:**
+Write that JSON to `reviews/{SLUG}/_input_extractions.json`, then run:
 ```bash
 python3 -m src.skills.data_extractor --review-dir reviews/{SLUG} --save \
-  --batch-size 50 --offset {CURRENT_OFFSET} --input-json '{EXTRACTIONS_JSON}'
+  --batch-size 50 --offset {CURRENT_OFFSET} --input-file reviews/{SLUG}/_input_extractions.json
 ```
 
 Check the output. If `"complete": true`, stop. Otherwise, advance `CURRENT_OFFSET` by 50 and repeat.
@@ -1112,9 +1162,10 @@ for slice_result in slice_results:
 Validate: every value in the union of all `slice_indices` must appear in `merged` exactly once. If a sub-agent returned malformed JSON or missing indices, re-run that single slice (only that slice) before saving.
 
 **Step 6 — Save once.**
+Write `{"appraisals": [...]}` with the merged list to `reviews/{SLUG}/_input_appraisals.json`, then run:
 ```bash
 python3 -m src.skills.quality_appraiser --review-dir reviews/{SLUG} --save \
-  --offset 0 --input-json '{MERGED_APPRAISALS_JSON}'
+  --offset 0 --input-file reviews/{SLUG}/_input_appraisals.json
 ```
 Output should report `"complete": true`. Quality report is written when complete.
 
@@ -1134,9 +1185,10 @@ python3 -m src.skills.quality_appraiser --review-dir reviews/{SLUG} --prepare \
 ```
 
 **Step 3 — Save appraisals:**
+Write that JSON to `reviews/{SLUG}/_input_appraisals.json`, then run:
 ```bash
 python3 -m src.skills.quality_appraiser --review-dir reviews/{SLUG} --save \
-  --batch-size 50 --offset {CURRENT_OFFSET} --input-json '{APPRAISALS_JSON}'
+  --batch-size 50 --offset {CURRENT_OFFSET} --input-file reviews/{SLUG}/_input_appraisals.json
 ```
 
 Check the output. If `"complete": true`, stop. Otherwise, advance `CURRENT_OFFSET` by 50 and repeat.
@@ -1235,8 +1287,9 @@ If `no_new_articles: false`, screen the `articles` candidates once (iteration ca
 ```
 
 After screening all candidates, merge results:
+Write that JSON to `reviews/{SLUG}/_input_iteration_decisions.json`, then run:
 ```bash
-python3 -m src.skills.iteration_manager --review-dir reviews/{SLUG} --merge --decisions-json '{"decisions": [...]}'
+python3 -m src.skills.iteration_manager --review-dir reviews/{SLUG} --merge --decisions-file reviews/{SLUG}/_input_iteration_decisions.json
 ```
 
 Display (counts from the `--merge` output):
@@ -1269,9 +1322,11 @@ the same two gates (abstract + full text) as the primary set. `--merge` set stat
    ```bash
    # probe
    python3 -m src.skills.fulltext_assessor --review-dir reviews/{SLUG} --prepare --iteration-only
-   # read the `articles` array, assess each against pico/inclusion/exclusion, then:
+   # read the `articles` array, assess each against pico/inclusion/exclusion.
+   # Write {"decisions": [{"orig_idx": N, "decision": "include|exclude", "rationale": "...", "study_design": "..."}]}
+   # to reviews/{SLUG}/_input_fulltext_iteration.json, then:
    python3 -m src.skills.fulltext_assessor --review-dir reviews/{SLUG} --save --iteration-only \
-     --input-json '{"decisions": [{"orig_idx": N, "decision": "include|exclude", "rationale": "...", "study_design": "..."}]}'
+     --input-file reviews/{SLUG}/_input_fulltext_iteration.json
    ```
    (Iteration includes render as a distinct "iteration searching" stream in the PRISMA flow.)
 
@@ -1300,8 +1355,9 @@ python3 -m src.skills.gap_analyzer --review-dir reviews/{SLUG} --prepare
 ```
 
 Read the JSON output. Review the `article_summary`, `pico_text`, `evidence_level_distribution`, `study_design_distribution`, and `recency` fields. Apply the `gap_task` instructions to identify specific, actionable gaps and recommend whether to iterate or stop. Construct the full gap analysis JSON matching the schema in `gap_task`. Then save:
+Write that JSON to `reviews/{SLUG}/_input_gaps.json`, then run:
 ```bash
-python3 -m src.skills.gap_analyzer --review-dir reviews/{SLUG} --save --input-json '{FULL_GAP_JSON}'
+python3 -m src.skills.gap_analyzer --review-dir reviews/{SLUG} --save --input-file reviews/{SLUG}/_input_gaps.json
 ```
 
 Display:
@@ -1368,8 +1424,9 @@ Construct:
 ```
 
 Then save:
+Write that JSON to `reviews/{SLUG}/_input_synthesis.json`, then run:
 ```bash
-python3 -m src.skills.synthesizer --review-dir reviews/{SLUG} --save --input-json '{SYNTHESIS_JSON}'
+python3 -m src.skills.synthesizer --review-dir reviews/{SLUG} --save --input-file reviews/{SLUG}/_input_synthesis.json
 ```
 
 Display:
@@ -1406,8 +1463,9 @@ Construct:
 
 Then save (this also writes PRISMA flow, RIS, BibTeX, all remaining artifacts, and — via
 `--runlog` — the RUNLOG.md `[COMPLETE]` block so closeout cannot be skipped):
+Write that JSON to `reviews/{SLUG}/_input_summary.json`, then run:
 ```bash
-python3 -m src.skills.output_formatter --review-dir reviews/{SLUG} --save --runlog --input-json '{"executive_summary": "{EXECUTIVE_SUMMARY_MARKDOWN}"}'
+python3 -m src.skills.output_formatter --review-dir reviews/{SLUG} --save --runlog --input-file reviews/{SLUG}/_input_summary.json
 ```
 The save output includes `runlog_written: <path>` confirming the completion entry was written.
 
@@ -1462,7 +1520,7 @@ Run at every safe session break point (Checkpoints 1–6). Appends one line to `
 
 **Step 2:** Read `state.json` to get `review_id`, `status`, and `raw_question`. Get today's date.
 
-**Step 3:** Append to `RUNLOG.md`. If `RUNLOG.md` does not exist (it is gitignored, so it is absent on a fresh clone), create it first with this content:
+**Step 3:** Append to `RUNLOG.md` with the Edit or Write tool (the question and notes are free text, so never `echo` or a heredoc). If `RUNLOG.md` does not exist (it is gitignored, so it is absent on a fresh clone), create it first with this content:
   ```
   # Run Log
 
@@ -1497,11 +1555,13 @@ PROGRESS block and preserving its `### Session notes`. This procedure only refin
 
 **Step 2:** If the user reported issues or notes, re-run the completion writer with them (idempotent —
 it replaces the existing `[COMPLETE]` block in place, preserving session notes):
+Write the issue summary (or `none`) to `reviews/{SLUG}/_input_runlog_issues.txt`, the user's notes (may be empty) to
+`reviews/{SLUG}/_input_runlog_notes.txt`, and `{"executive_summary": "<the final summary>"}` to `reviews/{SLUG}/_input_summary.json`, then run:
 ```bash
 python3 -m src.skills.output_formatter --review-dir reviews/{SLUG} --save --runlog \
-  --runlog-issues '{free-text issue summary, or "none"}' \
-  --runlog-notes '{any free-text notes from user}' \
-  --input-json '{"executive_summary": "{EXECUTIVE_SUMMARY_MARKDOWN}"}'
+  --runlog-issues-file reviews/{SLUG}/_input_runlog_issues.txt \
+  --runlog-notes-file reviews/{SLUG}/_input_runlog_notes.txt \
+  --input-file reviews/{SLUG}/_input_summary.json
 ```
 If there were no issues/notes, the baseline block from Stage 16 is already correct — just verify it
 reads `[COMPLETE]` and move on.

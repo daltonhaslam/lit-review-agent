@@ -20,7 +20,7 @@ CLI:
   python -m src.skills.quality_appraiser --review-dir reviews/{slug} --prepare \\
       --slice-of N --slice-index I
   python -m src.skills.quality_appraiser --review-dir reviews/{slug} --save \\
-      --offset 0 --input-json '{"appraisals": [...]}'
+      --offset 0 --input-file PATH
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src.agent import state as state_manager
 from src.models.article import Article
 from src.models.review import ReviewStatus
-from src.skills._base import die, parse_save_input, prepare_output, slice_bounds, validate_slice_spec
+from src.skills._base import add_text_option, die, parse_save_input, prepare_output, slice_bounds, validate_slice_spec
 from src.skills.data_extractor import _format_article_text
 
 # ---------------------------------------------------------------------------
@@ -397,7 +397,7 @@ if __name__ == "__main__":
     parser.add_argument("--slice-index", type=int, default=None, metavar="I")
     parser.add_argument("--offset", type=int, default=0, metavar="N",
                         help="Batch start offset for --save (matches --batch-offset from --prepare)")
-    parser.add_argument("--input-json", metavar="JSON")
+    add_text_option(parser, "--input-json", metavar="JSON")
     args = parser.parse_args()
 
     review_dir = Path(args.review_dir)
@@ -405,5 +405,5 @@ if __name__ == "__main__":
         prepare(review_dir, args.batch_size, args.batch_offset, args.slice_of, args.slice_index)
     else:
         if not args.input_json:
-            die("--save requires --input-json")
+            die("--save requires --input-file (or --input-json)")
         save(review_dir, args.input_json, args.batch_size, args.offset)

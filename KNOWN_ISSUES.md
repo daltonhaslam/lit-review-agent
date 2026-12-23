@@ -91,11 +91,12 @@ _Last reviewed: 2026-12-23_
 
 ## Command-line handling
 
-- **Most saves still pass LLM text through the shell.** Abstract screening reads decisions
-  from a file (`--decisions-file`). The other skill steps still put JSON inside single quotes
-  on the command line (`--input-json`, `--answers-json`, `iteration_manager --decisions-json`,
-  `--runlog-*`), so an apostrophe in the text can break the command or, with hostile text, run
-  part of it as shell code. Review such commands before approving them.
+- **Text reaches scripts through files, if the skill is followed.** The skills write LLM, user
+  and paper-derived text to `reviews/{slug}/_input_*` files and pass only the path. The older
+  inline options (`--input-json` and similar) still work, and nothing stops an agent from using
+  them. Text pasted into a shell command can break it or run as code.
+- **Scratch files stay behind.** `_input_*` files are gitignored and not packaged, but they are
+  not deleted after use.
 
 ## Tests and environment
 

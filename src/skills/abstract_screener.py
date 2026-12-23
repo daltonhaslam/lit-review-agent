@@ -18,7 +18,7 @@ CLI:
   python -m src.skills.abstract_screener --review-dir reviews/{slug} --prepare \\
       --slice-of N --slice-index I
   python -m src.skills.abstract_screener --review-dir reviews/{slug} --save \\
-      --offset 0 --decisions-file reviews/{slug}/_decisions_pass1.json
+      --offset 0 --decisions-file reviews/{slug}/_input_screening_pass1.json
 """
 from __future__ import annotations
 
@@ -37,8 +37,8 @@ from src.agent import state as state_manager
 from src.models.article import Article, ScreeningDecision
 from src.models.review import Review, ReviewStatus, ScreeningAgreement
 from src.skills._base import (
-    CITATION_CANDIDATES_FILE, UNTRUSTED_ABSTRACTS, die, parse_save_input, prepare_output,
-    slice_bounds, validate_slice_spec,
+    CITATION_CANDIDATES_FILE, UNTRUSTED_ABSTRACTS, add_text_option, die, parse_save_input,
+    prepare_output, slice_bounds, validate_slice_spec,
 )
 
 BATCH_SIZE_DEFAULT = 50
@@ -497,10 +497,7 @@ if __name__ == "__main__":
     parser.add_argument("--slice-of", type=int, default=None, metavar="N")
     parser.add_argument("--slice-index", type=int, default=None, metavar="I")
     parser.add_argument("--offset", type=int, default=0, metavar="N")
-    decisions_group = parser.add_mutually_exclusive_group()
-    decisions_group.add_argument("--decisions-json", default=None, metavar="JSON")
-    decisions_group.add_argument("--decisions-file", default=None, metavar="PATH",
-                                 help="Read the decisions JSON from a file (keeps LLM text out of the shell)")
+    decisions_group = add_text_option(parser, "--decisions-json", default=None, metavar="JSON")
     decisions_group.add_argument("--finalize", action="store_true",
                                  help="Save no new decisions; finalize when nothing is left to screen")
     parser.add_argument("--overwrite-pass1", action="store_true",
@@ -515,13 +512,9 @@ if __name__ == "__main__":
     else:
         if args.finalize:
             args.decisions_json = '{"decisions": []}'
-        if args.decisions_json is None and args.decisions_file is None:
+        if args.decisions_json is None:
             die("--decisions-file, --decisions-json or --finalize is required with --save.")
         try:
-            decisions_json = (
-                Path(args.decisions_file).read_text(encoding="utf-8")
-                if args.decisions_file is not None else args.decisions_json
-            )
-            save(review_dir, args.offset, decisions_json, args.pass_number, args.overwrite_pass1)
-        except (OSError, ValueError) as exc:
+            save(review_dir, args.offset, args.decisions_json, args.pass_number, args.overwrite_pass1)
+        except ValueError as exc:
             die(str(exc))

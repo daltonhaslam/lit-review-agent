@@ -38,6 +38,13 @@ If you changed any API client code, also run the live connectivity check:
 python3 tests/test_api_connectivity.py
 ```
 
+## Passing Text to Scripts
+
+Skill steps never put LLM, user or paper-derived text in a shell command or heredoc. They
+write it to `reviews/{SLUG}/_input_<step>.json` and pass the path. In a script, declare such an
+option with `add_text_option` (`src/skills/_base.py`), which adds the `--*-file` form.
+`tests/test_skill_files.py` fails on any other placeholder or quoted argument.
+
 ## Deploying the Skill
 
 The four skills are authored as `skills/{name}.md` (`lit-review`,

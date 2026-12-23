@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from src.agent import state as state_manager
 from src.models.review import ReviewStatus, ReviewType
-from src.skills._base import die, parse_save_input, prepare_output
+from src.skills._base import add_text_option, die, parse_save_input, prepare_output
 
 REVIEW_TYPE_OPTIONS = {
     "narrative": (
@@ -95,7 +95,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--prepare", action="store_true", help="Format context JSON for Claude")
     mode.add_argument("--save", action="store_true", help="Save Claude's classification to state")
-    parser.add_argument("--input-json", metavar="JSON", help="Claude's output JSON (required with --save)")
+    add_text_option(parser, "--input-json", metavar="JSON", help="Claude's output JSON (required with --save)")
     args = parser.parse_args()
 
     review_dir = Path(args.review_dir)
@@ -107,7 +107,7 @@ if __name__ == "__main__":
             die(str(exc))
     else:
         if not args.input_json:
-            die("--input-json is required with --save")
+            die("--input-file (or --input-json) is required with --save")
         try:
             data = parse_save_input(args.input_json)
             save(data, review_dir)

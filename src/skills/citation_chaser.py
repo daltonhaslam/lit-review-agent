@@ -24,7 +24,7 @@ CLI:
   python -m src.skills.citation_chaser --review-dir reviews/{slug} --prepare \\
       --slice-of N --slice-index I
   python -m src.skills.citation_chaser --review-dir reviews/{slug} --save \\
-      --input-json '{"decisions": [...]}'
+      --input-file PATH
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ from src.models.article import Article, ScreeningDecision
 from src.models.review import ReviewStatus
 from src.skills._base import CITATION_CANDIDATES_FILE as _CANDIDATES_FILE
 from src.skills._base import (
-    UNTRUSTED_ABSTRACTS, die, parse_save_input, prepare_output, slice_bounds, validate_slice_spec,
+    UNTRUSTED_ABSTRACTS, add_text_option, die, parse_save_input, prepare_output, slice_bounds, validate_slice_spec,
 )
 from src.skills._keywords import _STOP_WORDS, _SYNONYM_FAMILIES, _extract_terms
 from src.skills.abstract_screener import _build_pico_context
@@ -751,7 +751,7 @@ if __name__ == "__main__":
     mode.add_argument("--save", action="store_true")
     mode.add_argument("--enrich-cc", action="store_true",
                       help="Enrich identifiers for already-saved CC articles (post-save remediation)")
-    parser.add_argument("--input-json", metavar="JSON")
+    add_text_option(parser, "--input-json", metavar="JSON")
     parser.add_argument("--slice-of", type=int, default=None, metavar="N")
     parser.add_argument("--slice-index", type=int, default=None, metavar="I")
     args = parser.parse_args()
@@ -763,5 +763,5 @@ if __name__ == "__main__":
         enrich_cc(review_dir)
     else:
         if not args.input_json:
-            die("--save requires --input-json")
+            die("--save requires --input-file (or --input-json)")
         save(review_dir, args.input_json)

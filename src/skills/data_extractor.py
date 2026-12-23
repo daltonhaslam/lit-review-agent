@@ -14,7 +14,7 @@ CLI:
   python -m src.skills.data_extractor --review-dir reviews/{slug} --prepare \\
       --slice-of N --slice-index I
   python -m src.skills.data_extractor --review-dir reviews/{slug} --save \\
-      --offset 0 --input-json '{"extractions": [...]}'
+      --offset 0 --input-file PATH
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src.agent import state as state_manager
 from src.models.article import Article, ExtractionSource
 from src.models.review import ReviewStatus
-from src.skills._base import die, parse_save_input, prepare_output, slice_bounds, validate_slice_spec
+from src.skills._base import add_text_option, die, parse_save_input, prepare_output, slice_bounds, validate_slice_spec
 from src.skills._study_design import (
     CANONICAL_STUDY_DESIGNS,
     CANONICAL_TO_NHMRC,
@@ -451,7 +451,7 @@ if __name__ == "__main__":
     parser.add_argument("--slice-index", type=int, default=None, metavar="I")
     parser.add_argument("--offset", type=int, default=0, metavar="N",
                         help="Batch start offset for --save (matches --batch-offset from --prepare)")
-    parser.add_argument("--input-json", default=None, metavar="JSON")
+    add_text_option(parser, "--input-json", default=None, metavar="JSON")
     args = parser.parse_args()
 
     review_dir = Path(args.review_dir)
@@ -464,5 +464,5 @@ if __name__ == "__main__":
         canonicalize_existing(review_dir)
     else:
         if args.input_json is None:
-            die("--input-json is required with --save.")
+            die("--input-file (or --input-json) is required with --save.")
         save(review_dir, args.input_json, args.batch_size, args.offset)
